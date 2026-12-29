@@ -1,0 +1,73 @@
+cmake_minimum_required(VERSION 3.28)
+
+option(INVERGENT_ENABLE_CUDA "Enable CUDA acceleration" OFF)
+option(INVERGENT_BUILD_PYTHON "Build Python bindings" OFF)
+option(INVERGENT_BUILD_TESTS "Build tests" OFF)
+option(INVERGENT_BUILD_BENCHMARKS "Build benchmarks" OFF)
+
+if(INVERGENT_ENABLE_CUDA)
+    list(APPEND VCPKG_MANIFEST_FEATURES "cuda")
+endif()
+
+if(INVERGENT_BUILD_PYTHON)
+    list(APPEND VCPKG_MANIFEST_FEATURES "python")
+endif()
+
+if(INVERGENT_BUILD_TESTS)
+    list(APPEND VCPKG_MANIFEST_FEATURES "tests")
+endif()
+
+if(INVERGENT_BUILD_BENCHMARKS)
+    list(APPEND VCPKG_MANIFEST_FEATURES "benchmarks")
+endif()
+
+project(Invergent VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(Eigen3 CONFIG REQUIRED)
+find_package(NLopt CONFIG REQUIRED)
+
+if(INVERGENT_ENABLE_CUDA)
+    enable_language(CUDA)
+    find_package(CUDAToolkit REQUIRED)
+    find_package(cudss 1.0.0 CONFIG REQUIRED)
+    find_package(Ceres 2.3 CONFIG REQUIRED COMPONENTS CUDA cuDSS)
+else()
+    find_package(Ceres 2.3 CONFIG REQUIRED)
+endif()
+
+if(INVERGENT_BUILD_PYTHON)
+    find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
+    find_package(pybind11 CONFIG REQUIRED)
+endif()
+
+if(INVERGENT_BUILD_TESTS)
+    find_package(GTest CONFIG REQUIRED)
+
+    enable_testing()
+    include(GoogleTest)
+
+    add_executable(dependency_tests tests/cpp/dependencies.cpp)
+
+    target_link_libraries(dependency_tests PRIVATE
+        GTest::gtest_main
+        Eigen3::Eigen
+        Ceres::ceres
+        NLopt::nlopt
+    )
+
+    if(INVERGENT_ENABLE_CUDA)
+        target_compile_definitions(dependency_tests PRIVATE
+            INVERGENT_ENABLE_CUDA
+        )
+    endif()
+
+    gtest_discover_tests(dependency_tests DISCOVERY_MODE PRE_TEST)
+endif()
+
+if(INVERGENT_BUILD_BENCHMARKS)
+    find_package(benchmark CONFIG REQUIRED)
+endif()

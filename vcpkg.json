@@ -1,0 +1,38 @@
+{
+  "name": "invergent",
+  "version": "0.1.0",
+  "dependencies": [
+    "eigen3",
+    "ceres",
+    "nlopt"
+  ],
+  "features": {
+    "cuda": {
+      "description": "CUDA acceleration",
+      "dependencies": [
+        {
+          "name": "ceres",
+          "features": [ "cuda" ]
+        }
+      ]
+    },
+    "python": {
+      "description": "Python bindings",
+      "dependencies": [
+        "pybind11"
+      ]
+    },
+    "tests": {
+      "description": "Build tests",
+      "dependencies": [
+        "gtest"
+      ]
+    },
+    "benchmarks": {
+      "description": "Build benchmarks",
+      "dependencies": [
+        "benchmark"
+      ]
+    }
+  }
+}

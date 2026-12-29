@@ -1,0 +1,78 @@
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.userprefs
+
+# CMake
+out/
+build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+CMakeUserPresets.json
+cmake_install.cmake
+install_manifest.txt
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+build.ninja
+rules.ninja
+.ninja_deps
+.ninja_log
+
+# vcpkg
+vcpkg_installed/
+
+# C++ and CUDA build artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dll
+*.dylib
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.idb
+*.pch
+*.cubin
+*.fatbin
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.pyd
+.ipynb_checkpoints/
+
+# Python packaging
+dist/
+wheels/
+*.whl
+*.egg
+*.egg-info/
+.eggs/
+_skbuild/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Python development tools
+.mypy_cache/
+.ruff_cache/
+
+# Documentation
+docs/_build/
+
+# Operating system
+.DS_Store
+Thumbs.db
