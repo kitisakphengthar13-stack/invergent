@@ -39,18 +39,41 @@ else()
     find_package(Ceres 2.3 CONFIG REQUIRED)
 endif()
 
+# Core C++ library
+add_library(invergent STATIC
+    src/problem.cpp
+    src/solver.cpp
+)
+
+add_library(Invergent::invergent ALIAS invergent)
+
+target_include_directories(invergent PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_compile_features(invergent PUBLIC cxx_std_20)
+
+target_link_libraries(invergent PUBLIC
+    Ceres::ceres
+)
+
+# Python bindings
 if(INVERGENT_BUILD_PYTHON)
     find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
     find_package(pybind11 CONFIG REQUIRED)
 endif()
 
+# Tests
 if(INVERGENT_BUILD_TESTS)
     find_package(GTest CONFIG REQUIRED)
 
     enable_testing()
     include(GoogleTest)
 
-    add_executable(dependency_tests tests/cpp/dependencies.cpp)
+    # External dependency verification
+    add_executable(dependency_tests
+        tests/cpp/dependencies.cpp
+    )
 
     target_link_libraries(dependency_tests PRIVATE
         GTest::gtest_main
@@ -66,8 +89,21 @@ if(INVERGENT_BUILD_TESTS)
     endif()
 
     gtest_discover_tests(dependency_tests DISCOVERY_MODE PRE_TEST)
+
+    # Invergent core verification
+    add_executable(invergent_tests
+        tests/cpp/inversion.cpp
+    )
+
+    target_link_libraries(invergent_tests PRIVATE
+        GTest::gtest_main
+        Invergent::invergent
+    )
+
+    gtest_discover_tests(invergent_tests DISCOVERY_MODE PRE_TEST)
 endif()
 
+# Benchmarks
 if(INVERGENT_BUILD_BENCHMARKS)
     find_package(benchmark CONFIG REQUIRED)
 endif()
