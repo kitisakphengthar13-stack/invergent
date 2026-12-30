@@ -1,0 +1,177 @@
+# Python API
+
+## Overview
+
+Invergent provides Python bindings to its native C++ library through
+pybind11. Problem validation, differentiation, optimization, and result
+evaluation remain responsibilities of the C++ implementation.
+
+The Python interface follows the numerical contract defined in
+[cpp-api.md](cpp-api.md) while using Python conventions.
+
+## Public Interface
+
+The initial Python package exposes the following objects.
+
+| Object | Description |
+| --- | --- |
+| `Parameters` | Initial values, bounds, and fixed parameter indices. |
+| `Problem` | Parameter blocks, forward models, and target values. |
+| `LinearSolver` | Linear solver selection. |
+| `SolverOptions` | Solver configuration and acceptance tolerances. |
+| `Result` | Estimated parameters and solver diagnostics. |
+| `solve` | Solves a direct or structured inverse problem. |
+
+## Direct Interface
+
+A single forward model can be solved without explicitly constructing
+a `Problem`.
+
+```python
+import invergent as inv
+
+def model(x):
+    return [x[0] ** 2]
+
+result = inv.solve(
+    model=model,
+    target=[25.0],
+    parameters=inv.Parameters(initial=[2.0]),
+)
+
+print(result.parameters)
+```
+
+## Structured Interface
+
+The structured interface supports multiple parameter blocks, multiple
+forward models, and shared parameters.
+
+```python
+import invergent as inv
+
+problem = inv.Problem()
+
+a = problem.add_parameters(inv.Parameters(initial=[1.0]))
+b = problem.add_parameters(inv.Parameters(initial=[1.0]))
+
+problem.add_model(
+    parameters=[a, b],
+    target=[5.0, 6.0],
+    model=lambda x, y: [x[0] + y[0], x[0] * y[0]],
+)
+
+result = inv.solve(problem)
+
+print(result.parameter_block(a))
+print(result.parameter_block(b))
+```
+
+Parameter identifiers and model registration order follow the C++ API.
+
+## Data Representation
+
+- Numeric inputs accept Python sequences and one-dimensional NumPy arrays.
+- Parameter values and model outputs use double precision.
+- Parameter indices are zero-based.
+- Numeric result arrays are returned as NumPy arrays.
+- Unavailable optional result values are represented by `None`.
+- Input arrays are not modified during optimization.
+
+Input dimensions must match the problem definition. Invalid dimensions
+must be reported rather than silently reshaped or truncated.
+
+NumPy is a runtime dependency of the Python package.
+
+## Forward Models and Differentiation
+
+Python forward models are callables that receive parameter arrays and
+return predicted values.
+
+Each callable receives its parameter blocks in registration order.
+Returned values must match the corresponding target dimension.
+
+Python-defined models use numerical differentiation in the initial
+implementation. The native C++ automatic differentiation interface
+cannot be directly applied to arbitrary Python callables.
+
+Automatic differentiation and user-defined Jacobians require separate
+interfaces and are not part of the initial Python API.
+
+## Solver Configuration
+
+The Python interface preserves the native solver options:
+
+- `linear_solver`
+- `max_iterations`
+- `num_threads`
+- `function_tolerance`
+- `parameter_tolerance`
+- `gradient_tolerance`
+- `target_tolerances`
+
+Unspecified options retain their native defaults.
+
+CPU and CUDA execution must follow the contract defined in
+[cuda.md](cuda.md). CUDA configuration is exposed after native CUDA
+support has been implemented and validated.
+
+## Result Contract
+
+The Python result exposes:
+
+- `parameters`
+- `parameter_offsets`
+- `predicted`
+- `residuals`
+- `final_cost`
+- `target_met`
+- `converged`
+- `solution_usable`
+- `termination`
+- `message`
+- `evaluation_message`
+- `parameter_block(id)`
+
+Result values and termination semantics remain consistent with the
+C++ API.
+
+Solver convergence does not imply exact target recovery.
+
+## Memory Ownership and Threading
+
+The binding retains Python model callables for the lifetime of their
+registered models.
+
+Result arrays and callback arguments must remain valid for their
+Python-visible lifetime without referencing expired solver memory.
+
+The Global Interpreter Lock (GIL) is released during native optimization
+and acquired whenever Python callbacks or Python objects are accessed.
+
+The problem must not be modified while a solve is in progress.
+
+## Error Handling
+
+Native C++ exceptions are translated into appropriate Python exceptions.
+
+Exceptions raised by Python model callbacks must propagate to the caller
+without losing their original exception type or traceback.
+
+Numerical termination and unsuccessful target recovery retain their
+native result semantics.
+
+## Validation
+
+Python bindings must be tested for:
+
+- Package installation and import.
+- Direct and structured problem solving.
+- Shared parameter blocks, bounds, and fixed parameters.
+- Numerical differentiation.
+- Numerical consistency with equivalent C++ problems.
+- Invalid inputs and callback outputs.
+- Exception propagation.
+- Array ownership and object lifetime.
+- Multithreaded callback execution.
+- CPU and CUDA execution when supported.
