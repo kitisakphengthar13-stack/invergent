@@ -1,38 +1,13 @@
 # Invergent
 
-A C++ library for solving inverse problems and estimating unknown parameters, with Python bindings and optional CUDA acceleration.
+Invergent is an open-source C++ library for numerical inverse problems and parameter estimation. It is designed to recover unknown parameters from mathematical models and observed data.
 
-## Overview
-
-Invergent aims to provide tools for estimating unknown parameters from observed data and mathematical models using numerical optimization.
-
-The library is designed to run on the CPU by default, with optional CUDA acceleration for supported operations.
-
-## Dependencies
-
-- Eigen
-- Ceres Solver
-- NLopt
-
-Optional dependencies:
-
-- CUDA Toolkit
-- NVIDIA cuDSS
-- pybind11
-
-Development dependencies:
-
-- GoogleTest
-- Google Benchmark
+The library currently supports nonlinear least-squares problems with parameter bounds, automatic and numerical differentiation, and structured problems involving multiple models and shared parameters.
 
 ## Development Status
 
-Invergent is currently in early development. The build system and core dependencies are configured, and CPU and CUDA dependency tests have passed.
-
-The C++ API is under development. Python bindings will be implemented after the C++ API.
+Invergent is in early development. The initial CPU implementation is available. CUDA acceleration and Python bindings are planned.
 
 ## License
 
 Invergent is licensed under the [MIT License](LICENSE).
-
-Third-party dependencies are subject to their respective licenses.
