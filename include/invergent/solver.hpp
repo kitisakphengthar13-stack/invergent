@@ -2,20 +2,9 @@
 
 #include <invergent/problem.hpp>
 #include <invergent/result.hpp>
+#include <invergent/backend.hpp>
 
 namespace invergent {
-
-    /** @brief Native linear solver selection. */
-    enum class LinearSolver {
-        DenseQR,
-        SparseNormalCholesky
-    };
-
-    /** @brief Execution backend for numerical linear algebra. */
-    enum class Backend {
-        CPU,
-        CUDA
-    };
 
     /**
      * @brief Configuration of the numerical estimation process.

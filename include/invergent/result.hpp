@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <invergent/backend.hpp>
 
 namespace invergent {
 
@@ -29,6 +30,18 @@ namespace invergent {
         std::string termination;
         std::string message;
         std::string evaluation_message;
+
+        // Requested execution configuration.
+        std::optional<Backend> requested_backend;
+        std::optional<LinearSolver> requested_linear_solver;
+
+        // Native linear solver diagnostics.
+        // Unset when no linear solver invocation was recorded.
+        std::optional<std::string> linear_solver_used;
+        std::optional<std::string> linear_algebra_library;
+
+        // Number of native linear solver calls, when reported.
+        std::optional<int> num_linear_solves;
 
         /**
          * @brief Returns the estimated values of a parameter block.

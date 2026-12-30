@@ -11,6 +11,39 @@
 #endif
 
 namespace invergent {
+    CudaStatus cuda_status() {
+        CudaStatus result;
+
+    #ifdef INVERGENT_ENABLE_CUDA
+        result.build_enabled = true;
+
+        int device_count = 0;
+
+        const cudaError_t status =
+            cudaGetDeviceCount(&device_count);
+
+        if (status != cudaSuccess) {
+            result.error =
+                std::string("cudaGetDeviceCount: ") +
+                cudaGetErrorName(status) + ": " +
+                cudaGetErrorString(status);
+
+            return result;
+        }
+
+        result.device_count = device_count;
+
+        if (device_count == 0) {
+            result.error =
+                "No CUDA-capable device is available.";
+        }
+    #else
+        result.error =
+            "Invergent was built without CUDA support.";
+    #endif
+
+        return result;
+    }
 
     Result solve(
         const Problem& problem,
@@ -228,29 +261,14 @@ namespace invergent {
 
         ceres::Solver::Summary summary;
 
-        #ifdef INVERGENT_ENABLE_CUDA
-        // Check runtime availability before Ceres initializes CUDA.
+        // Validate CUDA runtime availability before native execution.
         if (use_cuda) {
-            int device_count = 0;
+            const auto status = cuda_status();
 
-            const cudaError_t status =
-                cudaGetDeviceCount(&device_count);
-
-            if (status != cudaSuccess) {
-                throw std::runtime_error(
-                    std::string("cudaGetDeviceCount: ") +
-                    cudaGetErrorName(status) + ": " +
-                    cudaGetErrorString(status)
-                );
-            }
-
-            if (device_count == 0) {
-                throw std::runtime_error(
-                    "No CUDA-capable device is available."
-                );
+            if (!status.available()) {
+                throw std::runtime_error(status.error);
             }
         }
-        #endif
 
         // This is the only native solver invocation used by both public APIs.
         ceres::Solve(settings, &native, &summary);
@@ -271,6 +289,40 @@ namespace invergent {
             ceres::TerminationTypeToString(summary.termination_type);
 
         result.message = summary.message;
+
+        result.requested_backend = options.backend;
+        result.requested_linear_solver = options.linear_solver;
+
+        if (summary.num_linear_solves >= 0) {
+            result.num_linear_solves = summary.num_linear_solves;
+        }
+
+        // A configured solver does not imply that a linear solve occurred.
+        if (summary.num_linear_solves > 0) {
+            result.linear_solver_used =
+                ceres::LinearSolverTypeToString(
+                    summary.linear_solver_type_used
+                );
+
+            switch (summary.linear_solver_type_used) {
+            case ceres::DENSE_QR:
+                result.linear_algebra_library =
+                    ceres::DenseLinearAlgebraLibraryTypeToString(
+                        summary.dense_linear_algebra_library_type
+                    );
+                break;
+
+            case ceres::SPARSE_NORMAL_CHOLESKY:
+                result.linear_algebra_library =
+                    ceres::SparseLinearAlgebraLibraryTypeToString(
+                        summary.sparse_linear_algebra_library_type
+                    );
+                break;
+
+            default:
+                break;
+            }
+        }
 
         if (std::isfinite(summary.final_cost) &&
             summary.final_cost >= 0.0) {

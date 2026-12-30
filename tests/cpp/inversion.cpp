@@ -795,6 +795,17 @@ TEST(Inversion, FinalEvaluationPreservesException) {
 }
 
 TEST(Inversion, CudaBackendUnavailable) {
+    const auto status = invergent::cuda_status();
+
+    #ifdef INVERGENT_ENABLE_CUDA
+    EXPECT_TRUE(status.build_enabled);
+    #else
+    EXPECT_FALSE(status.build_enabled);
+    #endif
+
+    EXPECT_FALSE(status.available());
+    EXPECT_FALSE(status.error.empty());
+
     auto model = [](auto p, auto y) {
         y[0] = p[0];
         return true;
@@ -898,6 +909,19 @@ TEST(Inversion, CudaDenseQR) {
     ASSERT_TRUE(gpu.final_cost.has_value());
 
     EXPECT_NEAR(*gpu.final_cost, *cpu.final_cost, 1e-10);
+
+    EXPECT_EQ(cpu.requested_backend, invergent::Backend::CPU);
+    EXPECT_EQ(gpu.requested_backend, invergent::Backend::CUDA);
+
+    ASSERT_TRUE(cpu.linear_algebra_library.has_value());
+    ASSERT_TRUE(gpu.linear_algebra_library.has_value());
+    ASSERT_TRUE(gpu.linear_solver_used.has_value());
+    ASSERT_TRUE(gpu.num_linear_solves.has_value());
+
+    EXPECT_EQ(*cpu.linear_algebra_library, "EIGEN");
+    EXPECT_EQ(*gpu.linear_algebra_library, "CUDA");
+    EXPECT_EQ(*gpu.linear_solver_used, "DENSE_QR");
+    EXPECT_GT(*gpu.num_linear_solves, 0);
 }
 
 TEST(Inversion, CudaSparseNormalCholesky) {
@@ -969,6 +993,150 @@ TEST(Inversion, CudaSparseNormalCholesky) {
     ASSERT_TRUE(gpu.final_cost.has_value());
 
     EXPECT_NEAR(*gpu.final_cost, *cpu.final_cost, 1e-10);
+    EXPECT_EQ(cpu.requested_backend, invergent::Backend::CPU);
+    EXPECT_EQ(gpu.requested_backend, invergent::Backend::CUDA);
+
+    ASSERT_TRUE(cpu.linear_algebra_library.has_value());
+    ASSERT_TRUE(gpu.linear_algebra_library.has_value());
+    ASSERT_TRUE(gpu.linear_solver_used.has_value());
+    ASSERT_TRUE(gpu.num_linear_solves.has_value());
+
+    EXPECT_EQ(*cpu.linear_algebra_library, "EIGEN_SPARSE");
+    EXPECT_EQ(*gpu.linear_algebra_library, "CUDA_SPARSE");
+    EXPECT_EQ(*gpu.linear_solver_used, "SPARSE_NORMAL_CHOLESKY");
+    EXPECT_GT(*gpu.num_linear_solves, 0);
+}
+
+#endif
+
+TEST(Inversion, CudaCapabilities) {
+    const auto status = invergent::cuda_status();
+
+#ifdef INVERGENT_ENABLE_CUDA
+    EXPECT_TRUE(status.build_enabled);
+    ASSERT_TRUE(status.available()) << status.error;
+    ASSERT_TRUE(status.device_count.has_value());
+    EXPECT_GT(*status.device_count, 0);
+    EXPECT_TRUE(status.error.empty());
+#else
+    EXPECT_FALSE(status.build_enabled);
+    EXPECT_FALSE(status.available());
+    EXPECT_FALSE(status.device_count.has_value());
+    EXPECT_FALSE(status.error.empty());
+#endif
+}
+
+TEST(Inversion, NoLinearSolverExecution) {
+    const invergent::Backend backends[] = {
+        invergent::Backend::CPU,
+#ifdef INVERGENT_ENABLE_CUDA
+        invergent::Backend::CUDA,
+#endif
+    };
+
+    for (const auto backend : backends) {
+        SCOPED_TRACE(static_cast<int>(backend));
+
+        const auto result = invergent::solve(
+            [](auto p, auto y) {
+                y[0] = p[0];
+                return true;
+            },
+            { 3.0 },
+            {
+                .initial = { 3.0 },
+                .fixed_indices = { 0 }
+            },
+            {
+                .backend = backend
+            }
+        );
+
+        ASSERT_TRUE(result.solution_usable) << result.message;
+
+        EXPECT_EQ(result.requested_backend, backend);
+        EXPECT_FALSE(result.linear_solver_used.has_value());
+        EXPECT_FALSE(result.linear_algebra_library.has_value());
+
+        if (result.num_linear_solves.has_value()) {
+            EXPECT_EQ(*result.num_linear_solves, 0);
+        }
+    }
+}
+
+#ifdef INVERGENT_ENABLE_CUDA
+
+TEST(Inversion, CudaNumericConstraints) {
+    const invergent::LinearSolver solvers[] = {
+        invergent::LinearSolver::DenseQR,
+        invergent::LinearSolver::SparseNormalCholesky
+    };
+
+    for (const auto solver : solvers) {
+        SCOPED_TRACE(static_cast<int>(solver));
+
+        const auto result =
+            invergent::solve<invergent::Diff::Numeric>(
+                [](std::span<const double> p,
+                    std::span<double> y) {
+                        y[0] = p[0] + p[1];
+                        return true;
+                },
+                { 5.0 },
+                {
+                    .initial = { 0.0, 2.0 },
+                    .upper = { 1.0, 2.0 },
+                    .fixed_indices = { 1 }
+                },
+                {
+                    .linear_solver = solver,
+                    .target_tolerances = { 1e-6 },
+                    .backend = invergent::Backend::CUDA
+                }
+            );
+
+        ASSERT_TRUE(result.solution_usable) << result.message;
+        ASSERT_TRUE(result.target_met.has_value());
+        ASSERT_TRUE(result.final_cost.has_value());
+
+        EXPECT_NEAR(result.parameters[0], 1.0, 1e-6);
+        EXPECT_DOUBLE_EQ(result.parameters[1], 2.0);
+
+        EXPECT_NEAR(*result.final_cost, 2.0, 1e-6);
+        EXPECT_FALSE(*result.target_met);
+    }
+}
+
+TEST(Inversion, CudaPreservesModelException) {
+    const invergent::LinearSolver solvers[] = {
+        invergent::LinearSolver::DenseQR,
+        invergent::LinearSolver::SparseNormalCholesky
+    };
+
+    for (const auto solver : solvers) {
+        SCOPED_TRACE(static_cast<int>(solver));
+
+        auto model = [](auto, auto) -> bool {
+            throw std::logic_error("Model evaluation failed.");
+            };
+
+        try {
+            invergent::solve(
+                model,
+                { 3.0 },
+                { .initial = { 1.0 } },
+                {
+                    .linear_solver = solver,
+                    .backend = invergent::Backend::CUDA
+                }
+            );
+
+            FAIL() << "The original exception was not propagated.";
+        }
+        catch (const std::logic_error& error) {
+            EXPECT_STREQ(error.what(), "Model evaluation failed.");
+        }
+    }
 }
 
 #endif
