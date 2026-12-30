@@ -1193,3 +1193,404 @@ TEST(Inversion, SolverTimingDiagnostics) {
         }
     }
 }
+
+TEST(Inversion, WeightedObservations) {
+    auto result = invergent::solve<invergent::Diff::Numeric>(
+        [](std::span<const double> p, std::span<double> y) {
+            y[0] = p[0];
+            y[1] = p[0];
+            y[2] = p[0];
+            return true;
+        },
+        { 0.0, 10.0, 100.0 },
+        { .initial = { 1.0 } },
+        {
+            .function_tolerance = 1e-12,
+            .parameter_tolerance = 1e-12,
+            .gradient_tolerance = 1e-12,
+            .target_tolerances = { 8.0, 3.0, 1.0 }
+        },
+        {
+            .weights = { 1.0, 3.0, 0.0 }
+        }
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+    ASSERT_TRUE(result.predicted.has_value());
+    ASSERT_TRUE(result.residuals.has_value());
+    ASSERT_TRUE(result.final_cost.has_value());
+    ASSERT_TRUE(result.target_met.has_value());
+
+    EXPECT_NEAR(result.parameters[0], 7.5, 1e-6);
+    EXPECT_NEAR(*result.final_cost, 37.5, 1e-8);
+
+    ASSERT_EQ(result.predicted->size(), 3);
+    ASSERT_EQ(result.residuals->size(), 3);
+
+    EXPECT_NEAR((*result.residuals)[0], 7.5, 1e-6);
+    EXPECT_NEAR((*result.residuals)[1], -2.5, 1e-6);
+    EXPECT_NEAR((*result.residuals)[2], -92.5, 1e-6);
+
+    EXPECT_FALSE(*result.target_met);
+}
+
+TEST(Inversion, ExtendedObjective) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 0.0 }
+        });
+
+    auto model = [](auto const* const* p, auto y) {
+        y[0] = p[0][0];
+        return true;
+        };
+
+    problem.add_model(
+        { id },
+        { 0.0 },
+        model,
+        { .weights = { 1.0 } }
+    );
+
+    problem.add_model(
+        { id },
+        { 10.0 },
+        model,
+        { .weights = { 3.0 } }
+    );
+
+    problem.add_model(
+        { id },
+        { 100.0 },
+        model,
+        {
+            .weights = { 4.0 },
+            .loss = RobustLoss{ Loss::Huber, 1.0 }
+        }
+    );
+
+    problem.add_regularization(
+        { id },
+        { 0.0 },
+        model,
+        { .weights = { 2.0 } }
+    );
+
+    const Backend backends[] = {
+        Backend::CPU,
+#ifdef INVERGENT_ENABLE_CUDA
+        Backend::CUDA,
+#endif
+    };
+
+    const LinearSolver solvers[] = {
+        LinearSolver::DenseQR,
+        LinearSolver::SparseNormalCholesky
+    };
+
+    const double expected = 16.0 / 3.0;
+
+    const double expected_cost =
+        0.5 * (
+            expected * expected +
+            3.0 * std::pow(expected - 10.0, 2) +
+            2.0 * expected * expected
+            ) +
+        2.0 * std::abs(expected - 100.0) - 0.5;
+
+    for (const auto backend : backends) {
+        SCOPED_TRACE(static_cast<int>(backend));
+
+        for (const auto solver : solvers) {
+            SCOPED_TRACE(static_cast<int>(solver));
+
+            const auto result = solve(
+                problem,
+                {
+                    .linear_solver = solver,
+                    .function_tolerance = 1e-14,
+                    .parameter_tolerance = 1e-12,
+                    .gradient_tolerance = 1e-12,
+                    .target_tolerances = { 6.0, 6.0, 95.0 },
+                    .backend = backend
+                }
+            );
+
+            ASSERT_TRUE(result.solution_usable) << result.message;
+            ASSERT_TRUE(result.final_cost.has_value());
+            ASSERT_TRUE(result.predicted.has_value());
+            ASSERT_TRUE(result.residuals.has_value());
+            ASSERT_TRUE(result.target_met.has_value());
+
+            EXPECT_NEAR(result.parameter_block(id)[0], expected, 1e-6);
+            EXPECT_NEAR(*result.final_cost, expected_cost, 1e-8);
+
+            ASSERT_EQ(result.predicted->size(), 3);
+            ASSERT_EQ(result.residuals->size(), 3);
+
+            EXPECT_NEAR((*result.residuals)[0], expected, 1e-6);
+            EXPECT_NEAR((*result.residuals)[1], expected - 10.0, 1e-6);
+            EXPECT_NEAR((*result.residuals)[2], expected - 100.0, 1e-6);
+
+            EXPECT_TRUE(*result.target_met);
+        }
+    }
+}
+
+TEST(Inversion, RobustLossBlockCost) {
+    using namespace invergent;
+
+    struct TestCase {
+        Loss loss;
+        double expected_cost;
+    };
+
+    const TestCase cases[] = {
+        {
+            Loss::Huber,
+            8.0
+        },
+        {
+            Loss::SoftL1,
+            4.0 * (std::sqrt(1.0 + 25.0 / 4.0) - 1.0)
+        },
+        {
+            Loss::Cauchy,
+            2.0 * std::log1p(25.0 / 4.0)
+        },
+        {
+            Loss::Tukey,
+            4.0 / 6.0
+        }
+    };
+
+    for (const auto& test : cases) {
+        SCOPED_TRACE(static_cast<int>(test.loss));
+
+        const auto result = solve(
+            [](auto p, auto y) {
+                y[0] = p[0];
+                y[1] = p[1];
+                return true;
+            },
+            { 0.0, 0.0 },
+            {
+                .initial = { 3.0, 4.0 },
+                .fixed_indices = { 0, 1 }
+            },
+            {},
+            {
+                .loss = RobustLoss{ test.loss, 2.0 }
+            }
+        );
+
+        ASSERT_TRUE(result.solution_usable) << result.message;
+        ASSERT_TRUE(result.final_cost.has_value());
+        ASSERT_TRUE(result.residuals.has_value());
+
+        EXPECT_NEAR(*result.final_cost, test.expected_cost, 1e-12);
+
+        EXPECT_DOUBLE_EQ((*result.residuals)[0], 3.0);
+        EXPECT_DOUBLE_EQ((*result.residuals)[1], 4.0);
+    }
+}
+
+TEST(Inversion, RegularizationSharedBlocks) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto a = problem.add_parameters({
+        .initial = { 0.0 }
+        });
+
+    const auto b = problem.add_parameters({
+        .initial = { 4.0 }
+        });
+
+    auto observation = [](auto const* const* p, auto y) {
+        y[0] = p[0][0];
+        return true;
+        };
+
+    problem.add_model({ a }, { 0.0 }, observation);
+    problem.add_model({ b }, { 4.0 }, observation);
+
+    problem.add_regularization(
+        { a, b },
+        { 0.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0] - p[1][0];
+            return true;
+        }
+    );
+
+    const auto result = solve(
+        problem,
+        {
+            .linear_solver = LinearSolver::SparseNormalCholesky,
+            .function_tolerance = 1e-12,
+            .parameter_tolerance = 1e-12,
+            .gradient_tolerance = 1e-12
+        }
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+    ASSERT_TRUE(result.final_cost.has_value());
+    ASSERT_TRUE(result.residuals.has_value());
+
+    EXPECT_NEAR(result.parameter_block(a)[0], 4.0 / 3.0, 1e-6);
+    EXPECT_NEAR(result.parameter_block(b)[0], 8.0 / 3.0, 1e-6);
+
+    EXPECT_NEAR(*result.final_cost, 8.0 / 3.0, 1e-8);
+
+    EXPECT_EQ(result.residuals->size(), 2);
+}
+
+TEST(Inversion, InvalidObservationWeights) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    auto model = [](auto const* const* p, auto y) {
+        y[0] = p[0][0];
+        return true;
+        };
+
+    const std::vector<std::vector<double>> invalid_weights{
+        { 1.0, 2.0 },
+        { -1.0 },
+        { std::numeric_limits<double>::infinity() },
+        { std::numeric_limits<double>::quiet_NaN() }
+    };
+
+    for (const auto& weights : invalid_weights) {
+        EXPECT_THROW(
+            problem.add_model(
+                { id },
+                { 3.0 },
+                model,
+                { .weights = weights }
+            ),
+            std::invalid_argument
+        );
+    }
+}
+
+TEST(Inversion, InvalidRobustLoss) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    auto model = [](auto const* const* p, auto y) {
+        y[0] = p[0][0];
+        return true;
+        };
+
+    const RobustLoss invalid_losses[] = {
+        { Loss::Huber, 0.0 },
+        { Loss::Huber, -1.0 },
+        { Loss::Huber, std::numeric_limits<double>::infinity() },
+        { Loss::Huber, std::numeric_limits<double>::quiet_NaN() },
+        { Loss::Cauchy, std::numeric_limits<double>::min() },
+        { static_cast<Loss>(999), 1.0 }
+    };
+
+    for (const auto& loss : invalid_losses) {
+        EXPECT_THROW(
+            problem.add_model(
+                { id },
+                { 3.0 },
+                model,
+                { .loss = loss }
+            ),
+            std::invalid_argument
+        );
+    }
+}
+
+TEST(Inversion, RegularizationValidation) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    auto model = [](auto const* const* p, auto y) {
+        y[0] = p[0][0];
+        return true;
+        };
+
+    EXPECT_THROW(
+        problem.add_regularization({ id }, {}, model),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        problem.add_regularization({ id + 1 }, { 0.0 }, model),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        problem.add_regularization(
+            { id },
+            { 0.0 },
+            model,
+            { .weights = { -1.0 } }
+        ),
+        std::invalid_argument
+    );
+
+    problem.add_regularization({ id }, { 0.0 }, model);
+
+    // Regularization alone does not define an observation problem.
+    EXPECT_THROW(
+        (void)solve(problem),
+        std::invalid_argument
+    );
+}
+
+TEST(Inversion, RegularizationPreservesException) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    problem.add_model(
+        { id },
+        { 3.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+            return true;
+        }
+    );
+
+    problem.add_regularization(
+        { id },
+        { 0.0 },
+        [](auto const* const*, auto) -> bool {
+            throw std::logic_error("Regularization failed.");
+        }
+    );
+
+    EXPECT_THROW(
+        (void)solve(problem),
+        std::logic_error
+    );
+}

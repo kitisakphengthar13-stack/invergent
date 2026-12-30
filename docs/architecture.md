@@ -63,19 +63,19 @@ responsibilities justify independent implementations.
 
 ## Problem Representation
 
-A problem consists of parameter blocks and model blocks.
+A problem consists of parameter blocks, observation model blocks, and regularization blocks.
 
-Each parameter block contains initial values and component-wise
-constraints.
+Parameter blocks contain initial values and component-wise constraints.
 
-Each model block identifies its dependent parameter blocks,
-target observations, and forward model evaluator.
+Observation and regularization blocks identify their dependent parameter blocks, target or reference values, model evaluators, weights, and loss configurations.
 
-Multiple models may reference the same parameter block.
-Parameter dependencies are preserved during numerical problem
-construction to retain the underlying sparsity structure.
+Both block types use the same differentiation implementation and native residual block construction.
 
-Direct problems are converted into this same representation.
+Parameter dependencies are preserved to retain the underlying sparsity structure.
+
+Only observation models contribute to returned predictions, residuals, and target acceptance.
+
+Direct problems use the same representation.
 
 ## Execution Flow
 

@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <ceres/ceres.h>
 #include <string>
+#include <memory>
 
 #ifdef INVERGENT_ENABLE_CUDA
 #include <cuda_runtime_api.h>
@@ -163,8 +164,8 @@ namespace invergent {
             }
         }
 
-        // Register models without flattening their parameter dependencies.
-        for (const auto& model : problem.models_) {
+        // Preserve the dependencies of observation and regularization blocks.
+        const auto register_block = [&](const auto& model) {
             auto cost = model.create_cost(model.target, failure);
 
             std::vector<double*> parameter_blocks;
@@ -182,14 +183,47 @@ namespace invergent {
                 static_cast<int>(model.target.size())
             );
 
+            std::unique_ptr<ceres::LossFunction> loss;
+
+            if (model.loss) {
+                const double scale = model.loss->scale;
+
+                switch (model.loss->type) {
+                case Loss::Huber:
+                    loss = std::make_unique<ceres::HuberLoss>(scale);
+                    break;
+
+                case Loss::SoftL1:
+                    loss = std::make_unique<ceres::SoftLOneLoss>(scale);
+                    break;
+
+                case Loss::Cauchy:
+                    loss = std::make_unique<ceres::CauchyLoss>(scale);
+                    break;
+
+                case Loss::Tukey:
+                    loss = std::make_unique<ceres::TukeyLoss>(scale);
+                    break;
+                }
+            }
+
             native.AddResidualBlock(
                 cost.get(),
-                nullptr,
+                loss.get(),
                 parameter_blocks
             );
 
-            // The native Ceres Problem owns the registered cost function.
+            // The native Ceres Problem owns registered cost and loss functions.
             cost.release();
+            loss.release();
+            };
+
+        for (const auto& model : problem.models_) {
+            register_block(model);
+        }
+
+        for (const auto& regularizer : problem.regularizers_) {
+            register_block(regularizer);
         }
 
         ceres::Solver::Options settings;

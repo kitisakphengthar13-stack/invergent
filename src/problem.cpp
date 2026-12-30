@@ -63,7 +63,8 @@ namespace invergent {
 
     void Problem::validate_model(
         const std::vector<ParameterId>& parameters,
-        const std::vector<double>& target
+        const std::vector<double>& target,
+        const ModelOptions& options
     ) const {
         constexpr auto max_size =
             static_cast<std::size_t>(std::numeric_limits<int>::max());
@@ -87,8 +88,6 @@ namespace invergent {
                 );
             }
 
-            // Ceres does not accept duplicate parameter pointers within
-            // the same residual block.
             if (!registered.insert(id).second) {
                 throw std::invalid_argument(
                     "Duplicate parameter block in model."
@@ -100,6 +99,60 @@ namespace invergent {
             if (!std::isfinite(value)) {
                 throw std::invalid_argument(
                     "Target values must be finite."
+                );
+            }
+        }
+
+        if (!options.weights.empty() &&
+            options.weights.size() != target.size()) {
+            throw std::invalid_argument(
+                "Weight dimensions must match target dimensions."
+            );
+        }
+
+        for (const double weight : options.weights) {
+            if (!std::isfinite(weight) || weight < 0.0) {
+                throw std::invalid_argument(
+                    "Weights must be finite and non-negative."
+                );
+            }
+        }
+
+        if (options.loss) {
+            const double scale = options.loss->scale;
+            const double squared_scale = scale * scale;
+
+            if (!std::isfinite(scale) || scale <= 0.0 ||
+                !std::isfinite(squared_scale) || squared_scale <= 0.0) {
+                throw std::invalid_argument(
+                    "Robust loss scale and its square must be finite and positive."
+                );
+            }
+
+            switch (options.loss->type) {
+            case Loss::Huber:
+                break;
+
+            case Loss::SoftL1:
+            case Loss::Cauchy:
+                if (!std::isfinite(1.0 / squared_scale)) {
+                    throw std::invalid_argument(
+                        "Robust loss scale is too small."
+                    );
+                }
+                break;
+
+            case Loss::Tukey:
+                if (!std::isfinite(2.0 / squared_scale)) {
+                    throw std::invalid_argument(
+                        "Robust loss scale is too small."
+                    );
+                }
+                break;
+
+            default:
+                throw std::invalid_argument(
+                    "Invalid robust loss function."
                 );
             }
         }

@@ -51,7 +51,8 @@ namespace invergent {
         Model&& model,
         std::vector<double> target,
         Parameters parameters,
-        const SolverOptions& options = {}
+        const SolverOptions& options = {},
+        ModelOptions model_options = {}
     ) {
         Problem problem;
 
@@ -77,7 +78,8 @@ namespace invergent {
         problem.add_model<Method>(
             { id },
             std::move(target),
-            std::move(adapted_model)
+            std::move(adapted_model),
+            std::move(model_options)
         );
 
         return solve(problem, options);

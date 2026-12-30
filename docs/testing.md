@@ -35,6 +35,10 @@ The public API must be tested for:
 - Solver configuration and native defaults.
 - Repeated solves without modifying initial parameters.
 - Parameter block identification and result ordering.
+- Weighted observations and zero-weight components.
+- Robust loss functions and residual block semantics.
+- Regularization with shared parameter blocks.
+- Combined objective evaluation across CPU and CUDA backends.
 
 Both Dense QR and Sparse Normal Cholesky must be validated.
 
@@ -81,6 +85,9 @@ Validation must cover:
 - Exceptions raised by user-defined models.
 - Problems with no model blocks.
 - Problems with all parameters fixed.
+- Invalid observation weights and robust loss configurations.
+- Invalid regularization registration.
+- Exception propagation from regularization models.
 
 Unavailable result fields must retain their documented optional state.
 

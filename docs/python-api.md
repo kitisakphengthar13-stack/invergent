@@ -25,6 +25,9 @@ The initial Python package will expose the following objects.
 | `SolverOptions` | Solver configuration and acceptance tolerances. |
 | `Result` | Estimated parameters and solver diagnostics. |
 | `solve` | Solves a direct or structured inverse problem. |
+| `Loss` | Robust loss selection. |
+| `RobustLoss` | Robust loss configuration. |
+| `ModelOptions` | Model weights and loss configuration. |
 
 ## Direct Interface
 
@@ -104,6 +107,12 @@ cannot be directly applied to arbitrary Python callables.
 
 Automatic differentiation and user-defined Jacobians require separate
 interfaces and are not part of the initial Python API.
+
+## Objective Configuration
+
+The Python interface will expose native observation weights, robust loss functions, and regularization through ModelOptions and Problem.add_regularization().
+
+Objective contributions, raw observation residuals, and target acceptance follow the C++ API contract.
 
 ## Solver Configuration
 

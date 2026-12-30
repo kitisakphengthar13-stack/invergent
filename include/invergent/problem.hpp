@@ -1,10 +1,12 @@
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -38,6 +40,35 @@ namespace invergent {
         Numeric
     };
 
+    /** @brief Supported robust loss functions. */
+    enum class Loss {
+        Huber,
+        SoftL1,
+        Cauchy,
+        Tukey
+    };
+
+    /**
+     * @brief Robust loss applied to a residual block.
+     *
+     * Scale is expressed in units of the weighted residual norm.
+     */
+    struct RobustLoss {
+        Loss type;
+        double scale;
+    };
+
+    /**
+     * @brief Objective configuration for a model or regularization block.
+     *
+     * Empty weights indicate unit weights.
+     * An unset loss indicates ordinary squared loss.
+     */
+    struct ModelOptions {
+        std::vector<double> weights;
+        std::optional<RobustLoss> loss;
+    };
+
     namespace detail {
 
         // Preserves exceptions raised inside native solver callbacks.
@@ -55,11 +86,12 @@ namespace invergent {
             }
         };
 
-        // Converts forward model outputs into the residuals required by Ceres.
+        // Converts model outputs into weighted residuals required by Ceres.
         template<typename Model>
         struct ModelAdapter {
             const Model& model;
             std::span<const double> target;
+            std::span<const double> sqrt_weights;
             EvaluationFailure& failure;
 
             template<typename T>
@@ -76,6 +108,10 @@ namespace invergent {
 
                     for (std::size_t i = 0; i < target.size(); ++i) {
                         output[i] -= T(target[i]);
+
+                        if (!sqrt_weights.empty()) {
+                            output[i] *= T(sqrt_weights[i]);
+                        }
                     }
 
                     return true;
@@ -90,10 +126,10 @@ namespace invergent {
     } // namespace detail
 
     /**
-     * @brief Defines an inverse problem using parameter and model blocks.
+     * @brief Defines an inverse problem using parameter and residual blocks.
      *
-     * Owns the problem definition, initial values, targets and model callables.
-     * Optimization is performed separately by solve().
+     * Owns parameter definitions, observation models, regularization
+     * models and their objective configurations.
      */
     class Problem {
     public:
@@ -104,10 +140,7 @@ namespace invergent {
         ParameterId add_parameters(Parameters parameters);
 
         /**
-         * @brief Registers a forward model and its target values.
-         *
-         * The model receives parameter blocks in the specified order
-         * and must write every component of the output.
+         * @brief Registers a forward model and its target observations.
          *
          * Models are copied or moved into the problem. Any references
          * captured by the model must remain valid during evaluation.
@@ -116,9 +149,86 @@ namespace invergent {
         void add_model(
             std::vector<ParameterId> parameters,
             std::vector<double> target,
-            Model&& model
+            Model&& model,
+            ModelOptions options = {}
         ) {
-            validate_model(parameters, target);
+            models_.push_back(
+                make_block<Method>(
+                    std::move(parameters),
+                    std::move(target),
+                    std::forward<Model>(model),
+                    std::move(options)
+                )
+            );
+        }
+
+        /**
+         * @brief Registers a regularization model and its reference values.
+         *
+         * Regularization contributes to the objective but is excluded
+         * from observation predictions and target acceptance.
+         */
+        template<Diff Method = Diff::Automatic, typename Model>
+        void add_regularization(
+            std::vector<ParameterId> parameters,
+            std::vector<double> reference,
+            Model&& model,
+            ModelOptions options = {}
+        ) {
+            regularizers_.push_back(
+                make_block<Method>(
+                    std::move(parameters),
+                    std::move(reference),
+                    std::forward<Model>(model),
+                    std::move(options)
+                )
+            );
+        }
+
+    private:
+        struct ModelBlock {
+            std::vector<ParameterId> parameters;
+            std::vector<double> target;
+
+            std::optional<RobustLoss> loss;
+
+            // Creates a native cost function for the current solve.
+            std::function<
+                std::unique_ptr<ceres::DynamicCostFunction>(
+                    std::span<const double>,
+                    detail::EvaluationFailure&
+                )
+            > create_cost;
+
+            // Evaluates raw model outputs without weighting.
+            std::function<
+                bool(
+                    const double* const*,
+                    std::span<double>
+                    )
+            > predict;
+        };
+
+        std::vector<Parameters> parameters_;
+        std::vector<ModelBlock> models_;
+        std::vector<ModelBlock> regularizers_;
+
+        void validate_model(
+            const std::vector<ParameterId>& parameters,
+            const std::vector<double>& target,
+            const ModelOptions& options
+        ) const;
+
+        // Both observation and regularization blocks use the same
+        // differentiation and residual evaluation implementation.
+        template<Diff Method, typename Model>
+        ModelBlock make_block(
+            std::vector<ParameterId> parameters,
+            std::vector<double> target,
+            Model&& model,
+            ModelOptions options
+        ) {
+            validate_model(parameters, target, options);
 
             using ModelType = std::decay_t<Model>;
             using Adapter = detail::ModelAdapter<ModelType>;
@@ -127,13 +237,22 @@ namespace invergent {
                 std::forward<Model>(model)
             );
 
+            // Precompute square roots so weights are not repeatedly
+            // transformed during residual and Jacobian evaluation.
+            auto sqrt_weights = std::move(options.weights);
+
+            for (double& weight : sqrt_weights) {
+                weight = std::sqrt(weight);
+            }
+
             ModelBlock block;
 
             block.parameters = std::move(parameters);
             block.target = std::move(target);
+            block.loss = options.loss;
 
             block.create_cost =
-                [stored_model](
+                [stored_model, sqrt_weights = std::move(sqrt_weights)](
                     std::span<const double> values,
                     detail::EvaluationFailure& failure
                     ) -> std::unique_ptr<ceres::DynamicCostFunction> {
@@ -141,6 +260,7 @@ namespace invergent {
                         Adapter adapter{
                             *stored_model,
                             values,
+                            sqrt_weights,
                             failure
                         };
 
@@ -164,38 +284,8 @@ namespace invergent {
                         return (*stored_model)(parameters, output);
                 };
 
-            models_.push_back(std::move(block));
+            return block;
         }
-
-    private:
-        struct ModelBlock {
-            std::vector<ParameterId> parameters;
-            std::vector<double> target;
-
-            // Creates a native cost function for the current solve.
-            std::function<
-                std::unique_ptr<ceres::DynamicCostFunction>(
-                    std::span<const double>,
-                    detail::EvaluationFailure&
-                )
-            > create_cost;
-
-            // Evaluates predictions without numerical differentiation.
-            std::function<
-                bool(
-                    const double* const*,
-                    std::span<double>
-                    )
-            > predict;
-        };
-
-        std::vector<Parameters> parameters_;
-        std::vector<ModelBlock> models_;
-
-        void validate_model(
-            const std::vector<ParameterId>& parameters,
-            const std::vector<double>& target
-        ) const;
 
         friend Result solve(
             const Problem& problem,

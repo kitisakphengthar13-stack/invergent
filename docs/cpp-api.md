@@ -31,6 +31,9 @@ This document describes the native C++ API for CPU and CUDA execution.
 | `SolverOptions` | Struct | Solver configuration |
 | `Result` | Struct | Estimated values and diagnostics |
 | `solve()` | Function | Numerical optimization |
+| `Loss` | Enum | Robust loss selection |
+| `RobustLoss` | Struct | Robust loss configuration |
+| `ModelOptions` | Struct | Observation weights and loss configuration |
 
 ## Parameters
 
@@ -71,13 +74,21 @@ public:
     void add_model(
         std::vector<ParameterId> parameters,
         std::vector<double> target,
-        Model&& model
+        Model&& model,
+        ModelOptions options = {}
+    );
+
+    template<Diff Method = Diff::Automatic, typename Model>
+    void add_regularization(
+        std::vector<ParameterId> parameters,
+        std::vector<double> reference,
+        Model&& model,
+        ModelOptions options = {}
     );
 };
 ```
 
-A `Problem` owns parameter definitions, target observations,
-and registered model callables.
+A Problem owns parameter definitions, observation models, regularization models, and their objective configurations.
 
 ### Parameter Registration
 
@@ -85,8 +96,7 @@ and registered model callables.
 its identifier. Identifiers are zero-based and assigned in
 registration order.
 
-A parameter block may be shared by multiple models.
-
+Parameter blocks that are not referenced by any observation or regularization model do not contribute to the objective.
 ### Model Registration
 
 `add_model()` associates a forward model with parameter blocks
@@ -147,6 +157,69 @@ model registration.
 
 An unsuccessful evaluation does not necessarily terminate
 the entire optimization process.
+
+## Objective Configuration
+
+```cpp
+enum class Loss {
+    Huber,
+    SoftL1,
+    Cauchy,
+    Tukey
+};
+
+struct RobustLoss {
+    Loss type;
+    double scale;
+};
+
+struct ModelOptions {
+    std::vector<double> weights;
+    std::optional<RobustLoss> loss;
+};
+```
+
+### Weighted Observations
+
+Weights define the contribution of individual residual components to the objective.
+
+- Empty weights represent unit weights.
+- Non-empty weights must match the output dimension.
+- Weights must be finite and non-negative.
+- Zero weights remove the corresponding residual contribution from the objective without removing observations from the result.
+
+Residuals supplied to the numerical backend are scaled by the square root of their respective weights.
+
+### Robust Loss
+
+An unset loss uses ordinary squared loss.
+
+Supported robust loss functions are Huber, Soft L1, Cauchy, and Tukey. Their implementations are provided by Ceres.
+
+The scale must be finite, positive, and numerically representable by the selected native loss implementation.
+
+The loss is applied to the squared norm of the entire weighted residual block. Independent robustification requires separate model blocks.
+
+### Regularization
+
+`add_regularization()` registers a model with reference values using the same differentiation, weighting, and loss configuration as observation models.
+
+Regularization contributes to the optimization objective but is excluded from observation predictions, residuals, and target acceptance.
+
+At least one observation model is required.
+
+### Objective Function
+
+The objective combines observation and regularization contributions:
+
+$$
+C(x) =
+\frac{1}{2}\sum_i \rho_i(\|W_i^{1/2}r_i(x)\|_2^2)
++
+\frac{1}{2}\sum_j \psi_j(\|V_j^{1/2}(G_j(x)-b_j)\|_2^2)
+$$
+
+Weights represent diagonal weighting matrices. Full covariance weighting is not provided directly by `ModelOptions`.
 
 ## Differentiation
 
@@ -245,9 +318,8 @@ Target tolerances define absolute acceptance thresholds for
 individual model outputs.
 
 - An empty tolerance vector disables target acceptance evaluation.
-- A non-empty vector must match the total number of model outputs.
-- Tolerances must be finite and non-negative.
-- Tolerances follow model registration and output ordering.
+- A non-empty vector must match the total number of observation outputs.- Tolerances must be finite and non-negative.
+- Tolerances follow observation model registration and output ordering.
 
 A target is satisfied when every residual meets:
 
@@ -255,8 +327,7 @@ $$
 |r_i| \leq \epsilon_i
 $$
 
-Target acceptance is evaluated after optimization. Target
-tolerances are not solver termination tolerances.
+Target acceptance uses raw observation residuals independently of weights, robust loss functions, and regularization.
 
 ## Solve Interface
 
@@ -268,7 +339,8 @@ Result solve(
     Model&& model,
     std::vector<double> target,
     Parameters parameters,
-    const SolverOptions& options = {}
+    const SolverOptions& options = {},
+    ModelOptions model_options = {}
 );
 ```
 
@@ -337,9 +409,9 @@ struct Result {
 | --- | --- |
 | `parameters` | Parameter values returned from native working storage |
 | `parameter_offsets` | Parameter block boundaries in flattened storage |
-| `predicted` | Final forward model outputs |
-| `residuals` | Predicted values minus target observations |
-| `final_cost` | Final objective value reported by the native solver |
+| `predicted` | Final observation model outputs |
+| `residuals` | Unweighted observation residuals |
+| `final_cost` | Native objective including weights, loss functions, and regularization |
 
 Parameter blocks and model outputs follow registration order.
 
@@ -350,8 +422,7 @@ unset.
 The final cost is available when the native solver reports
 a finite, non-negative objective value.
 
-For the initial unweighted least-squares formulation:
-
+For problems without weighting, robust loss, or regularization:
 $$
 C(x) = \frac{1}{2}\sum_i r_i(x)^2
 $$
@@ -454,8 +525,6 @@ The following capabilities require additional public contracts
 before implementation:
 
 - Analytical Jacobians.
-- Observation weights and robust loss functions.
-- Regularization.
 - Nonlinear constraints.
 - Complementary solver selection.
 - Parameter sensitivity and identifiability.
