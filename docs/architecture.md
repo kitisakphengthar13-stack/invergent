@@ -78,20 +78,19 @@ Direct problems are converted into this same representation.
 
 ## Execution Flow
 
-1. Register parameter blocks and forward models.
-2. Validate the problem and target tolerances.
-3. Create independent working parameter storage.
-4. Construct the native optimization problem.
-5. Register parameter constraints and residual blocks.
-6. Configure and validate the native solver options.
-7. Execute numerical optimization.
-8. Construct the result with parameter estimates and native diagnostics.
-9. Evaluate final predictions and residuals if the solution is usable.
-10. Evaluate target acceptance if requested and final evaluation succeeds.
-11. Return the result.
+```mermaid
+flowchart TD
+    A[Problem] --> B[Validate and build native problem]
+    B --> C[Validate options and solve]
+    C --> D{Usable solution?}
+    D -->|Yes| E[Evaluate final models]
+    D -->|No| F[Return result]
+    E --> F
+```
 
-Each solve operation constructs a new native optimization
-problem. The registered problem definition remains unchanged.
+Each solve constructs a native problem using independent working parameter
+storage. Target acceptance is evaluated only when requested and final
+model evaluation succeeds.
 
 ## Numerical Backends
 
