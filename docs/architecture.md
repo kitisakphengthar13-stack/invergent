@@ -50,6 +50,7 @@ not necessarily require a separate file or class.
 
 | File | Responsibility |
 | --- | --- |
+| `include/invergent/backend.hpp` | Execution backend types and CUDA capability queries |
 | `include/invergent/invergent.hpp` | Public entry point |
 | `include/invergent/problem.hpp` | Problem definition, parameters, model registration, and differentiation adapters |
 | `include/invergent/solver.hpp` | Solver configuration and public solve interfaces |
@@ -145,21 +146,13 @@ meaning of the forward model.
 
 ## Computational Execution
 
-CPU execution is the default.
+CPU execution is the default. CUDA acceleration is optional and must be explicitly requested.
 
-The initial implementation supports dense QR and sparse
-normal Cholesky through Eigen.
+Both execution backends use the same problem representation and Ceres solver implementation. Model evaluation and differentiation remain on the CPU.
 
-CUDA acceleration will reuse supported numerical backend
-operations rather than introduce a separate inverse problem
-solver.
+The CPU backend uses Eigen. The CUDA backend uses CUDA for dense QR and cuDSS for sparse normal Cholesky.
 
-Device selection and linear solver selection are distinct
-configuration concerns.
-
-The execution architecture must preserve the mathematical
-formulation, parameter dependencies, and result semantics
-across computational devices.
+Execution backend and linear solver selection are independent configuration choices.
 
 CUDA integration is specified in [cuda.md](cuda.md).
 
@@ -179,6 +172,8 @@ parameter identifiability are separate numerical concepts.
 
 Parameter sensitivity and uncertainty analysis are planned
 extensions of the diagnostics responsibilities.
+
+Execution diagnostics include the requested backend, native linear solver, linear algebra library, iteration count, and solver timing statistics. Unavailable diagnostics remain unset.
 
 ## Python Integration
 

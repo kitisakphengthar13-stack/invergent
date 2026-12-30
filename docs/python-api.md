@@ -16,6 +16,9 @@ The initial Python package will expose the following objects.
 
 | Object | Description |
 | --- | --- |
+| `Backend` | CPU and CUDA execution backend selection. |
+| `CudaStatus` | CUDA build support and runtime availability. |
+| `cuda_status` | Queries native CUDA availability. |
 | `Parameters` | Initial values, bounds, and fixed parameter indices. |
 | `Problem` | Parameter blocks, forward models, and target values. |
 | `LinearSolver` | Linear solver selection. |
@@ -106,6 +109,7 @@ interfaces and are not part of the initial Python API.
 
 The Python interface preserves the native solver options:
 
+- `backend`
 - `linear_solver`
 - `max_iterations`
 - `num_threads`
@@ -116,14 +120,22 @@ The Python interface preserves the native solver options:
 
 Unspecified options retain their native defaults.
 
-CPU and CUDA execution must follow the contract defined in
-[cuda.md](cuda.md). CUDA configuration is exposed after native CUDA
-support has been implemented and validated.
+CPU is the default execution backend. CUDA must be explicitly requested and follows the native execution contract defined in [cuda.md](cuda.md).
 
 ## Result Contract
 
 The Python result exposes:
 
+- `requested_backend`
+- `requested_linear_solver`
+- `linear_solver_used`
+- `linear_algebra_library`
+- `num_linear_solves`
+- `num_iterations`
+- `total_solver_time`
+- `linear_solver_time`
+- `residual_evaluation_time`
+- `jacobian_evaluation_time`
 - `parameters`
 - `parameter_offsets`
 - `predicted`

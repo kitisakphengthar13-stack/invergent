@@ -97,6 +97,7 @@ executing CUDA-enabled binaries.
 
 | Target | Description |
 | --- | --- |
+| `invergent_benchmarks` | Native CPU and CUDA performance benchmarks. |
 | `invergent` | Static C++ library. |
 | `Invergent::invergent` | Public CMake alias. |
 | `dependency_tests` | External dependency verification. |
@@ -140,10 +141,31 @@ rules, and wheel generation are pending implementation.
 
 ## Benchmarks
 
-Benchmark dependencies are enabled through
-`INVERGENT_BUILD_BENCHMARKS`.
+Enable `INVERGENT_BUILD_BENCHMARKS` to build the benchmark executable.
 
-Benchmark executable targets are pending implementation.
+For CPU Release:
+
+```powershell
+cmake --preset x64-release -DINVERGENT_ENABLE_CUDA=OFF -DINVERGENT_BUILD_BENCHMARKS=ON
+cmake --build out/build/x64-release
+```
+
+For CUDA Release:
+
+```powershell
+cmake --preset x64-release -B out/build/x64-cuda-release -DINVERGENT_ENABLE_CUDA=ON -DINVERGENT_BUILD_BENCHMARKS=ON
+cmake --build out/build/x64-cuda-release
+```
+
+Run the benchmark executable with:
+
+```powershell
+.\out\build\x64-release\invergent_benchmarks.exe --benchmark_repetitions=5
+```
+
+CUDA-enabled builds include both CPU and CUDA benchmarks. CUDA and cuDSS runtime libraries must be discoverable when running the executable.
+
+Performance measurements should use Release builds.
 
 ## Build Configuration
 

@@ -1140,3 +1140,56 @@ TEST(Inversion, CudaPreservesModelException) {
 }
 
 #endif
+
+TEST(Inversion, SolverTimingDiagnostics) {
+    const invergent::Backend backends[] = {
+        invergent::Backend::CPU,
+#ifdef INVERGENT_ENABLE_CUDA
+        invergent::Backend::CUDA,
+#endif
+    };
+
+    const invergent::LinearSolver solvers[] = {
+        invergent::LinearSolver::DenseQR,
+        invergent::LinearSolver::SparseNormalCholesky
+    };
+
+    for (const auto backend : backends) {
+        SCOPED_TRACE(static_cast<int>(backend));
+
+        for (const auto solver : solvers) {
+            SCOPED_TRACE(static_cast<int>(solver));
+
+            const auto result = invergent::solve(
+                [](auto p, auto y) {
+                    y[0] = p[0] * p[0];
+                    return true;
+                },
+                { 9.0 },
+                { .initial = { 1.0 } },
+                {
+                    .linear_solver = solver,
+                    .backend = backend
+                }
+            );
+
+            ASSERT_TRUE(result.solution_usable) << result.message;
+
+            ASSERT_TRUE(result.total_solver_time.has_value());
+            ASSERT_TRUE(result.linear_solver_time.has_value());
+            ASSERT_TRUE(result.residual_evaluation_time.has_value());
+            ASSERT_TRUE(result.jacobian_evaluation_time.has_value());
+            ASSERT_TRUE(result.num_iterations.has_value());
+            ASSERT_TRUE(result.num_linear_solves.has_value());
+
+            EXPECT_GE(*result.total_solver_time, 0.0);
+            EXPECT_GE(*result.linear_solver_time, 0.0);
+            EXPECT_GE(*result.residual_evaluation_time, 0.0);
+            EXPECT_GE(*result.jacobian_evaluation_time, 0.0);
+
+            EXPECT_GT(*result.num_iterations, 0);
+            EXPECT_GT(*result.num_linear_solves, 0);
+            EXPECT_NEAR(result.parameters[0], 3.0, 1e-6);
+        }
+    }
+}

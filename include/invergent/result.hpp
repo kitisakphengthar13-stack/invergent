@@ -43,6 +43,15 @@ namespace invergent {
         // Number of native linear solver calls, when reported.
         std::optional<int> num_linear_solves;
 
+        // Native solver timing statistics in seconds.
+        std::optional<double> total_solver_time;
+        std::optional<double> linear_solver_time;
+        std::optional<double> residual_evaluation_time;
+        std::optional<double> jacobian_evaluation_time;
+
+        // Last recorded minimizer iteration, excluding the initial state.
+        std::optional<int> num_iterations;
+
         /**
          * @brief Returns the estimated values of a parameter block.
          */

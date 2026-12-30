@@ -121,24 +121,59 @@ Coverage includes:
 
 ## Benchmarks
 
-Benchmarks use Google Benchmark for native C++ performance evaluation.
+Native performance benchmarks use Google Benchmark and exercise the public Invergent API.
 
-Benchmark problems must vary parameter count, residual count,
-problem structure, and Jacobian sparsity.
+The benchmark suite includes:
+
+- Dense nonlinear inverse problems.
+- Sparse nonlinear inverse problems with a two-dimensional grid structure.
+
+CPU and CUDA configurations use equivalent models, initial parameters, solver settings, and numerical acceptance criteria.
 
 Measurements include:
 
 - End-to-end solve time.
-- Model and Jacobian evaluation time.
+- Native solver time.
 - Linear solver time.
-- Iteration count.
-- Peak host and device memory usage, where measurable.
+- Residual and Jacobian evaluation time.
+- Solver iterations and linear solver calls.
+- Parameter error and final objective value.
 
-CPU and CUDA comparisons must use equivalent mathematical problems,
-solver settings, and numerical acceptance criteria.
+Peak host and device memory usage may be measured separately.
 
-Performance reports must record hardware, software versions,
-build configuration, and problem dimensions.
+### Reference Results
+
+Hardware: Intel Core i7-11370H and NVIDIA GeForce RTX 3060 Laptop GPU.
+
+Environment: Windows, MSVC, Release build, CUDA 13.5, cuDSS 1.0, and Google Benchmark 1.10.0.
+
+The following results represent median end-to-end solve times from five repetitions using the CUDA-enabled Release executable.
+
+#### Dense QR
+
+| Parameters | CPU (ms) | CUDA (ms) | Speedup |
+| ---: | ---: | ---: | ---: |
+| 32 | 0.356 | 6.471 | 0.055x |
+| 128 | 5.725 | 18.788 | 0.305x |
+| 512 | 253.905 | 107.369 | 2.365x |
+| 1024 | 2108.716 | 633.418 | 3.329x |
+
+#### Sparse Normal Cholesky
+
+| Parameters | CPU (ms) | CUDA (ms) | Speedup |
+| ---: | ---: | ---: | ---: |
+| 64 | 0.779 | 13.120 | 0.059x |
+| 1024 | 8.387 | 25.164 | 0.333x |
+| 4096 | 36.701 | 70.336 | 0.522x |
+| 16384 | 236.230 | 287.720 | 0.821x |
+
+Speedup is calculated as CPU time divided by CUDA time.
+
+All benchmark repetitions completed without numerical validation errors. The maximum absolute parameter error was approximately 1.40e-13.
+
+These results describe the tested workloads and hardware. They do not establish a universal backend selection threshold.
+
+GPU execution was independently verified using NVIDIA Nsight Systems. Peak memory usage was not quantified in this benchmark report.
 
 ## Validation Matrix
 

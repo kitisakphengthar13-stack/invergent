@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <ceres/ceres.h>
 #include <string>
@@ -11,10 +12,11 @@
 #endif
 
 namespace invergent {
+
     CudaStatus cuda_status() {
         CudaStatus result;
 
-    #ifdef INVERGENT_ENABLE_CUDA
+#ifdef INVERGENT_ENABLE_CUDA
         result.build_enabled = true;
 
         int device_count = 0;
@@ -37,10 +39,10 @@ namespace invergent {
             result.error =
                 "No CUDA-capable device is available.";
         }
-    #else
+#else
         result.error =
             "Invergent was built without CUDA support.";
-    #endif
+#endif
 
         return result;
     }
@@ -197,11 +199,11 @@ namespace invergent {
             break;
 
         case Backend::CUDA:
-        #ifndef INVERGENT_ENABLE_CUDA
+#ifndef INVERGENT_ENABLE_CUDA
             throw std::invalid_argument(
                 "Invergent was built without CUDA support."
             );
-        #endif
+#endif
             break;
 
         default:
@@ -322,6 +324,33 @@ namespace invergent {
             default:
                 break;
             }
+        }
+
+        // Preserve unavailable native timing statistics as nullopt.
+        const auto reported_time =
+            [](double seconds) -> std::optional<double> {
+            if (std::isfinite(seconds) && seconds >= 0.0) {
+                return seconds;
+            }
+
+            return std::nullopt;
+            };
+
+        result.total_solver_time =
+            reported_time(summary.total_time_in_seconds);
+
+        result.linear_solver_time =
+            reported_time(summary.linear_solver_time_in_seconds);
+
+        result.residual_evaluation_time =
+            reported_time(summary.residual_evaluation_time_in_seconds);
+
+        result.jacobian_evaluation_time =
+            reported_time(summary.jacobian_evaluation_time_in_seconds);
+
+        if (!summary.iterations.empty()) {
+            result.num_iterations =
+                summary.iterations.back().iteration;
         }
 
         if (std::isfinite(summary.final_cost) &&

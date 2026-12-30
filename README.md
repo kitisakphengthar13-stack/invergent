@@ -6,7 +6,7 @@ The library currently supports nonlinear least-squares problems with parameter b
 
 ## Development Status
 
-Invergent is in early development. The initial CPU implementation is available. CUDA acceleration and Python bindings are planned.
+Invergent is in early development. The native C++ implementation supports CPU execution and optional CUDA acceleration. Python bindings are planned.
 
 ## License
 

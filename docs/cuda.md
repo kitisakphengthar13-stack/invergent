@@ -2,15 +2,11 @@
 
 ## Overview
 
-CUDA acceleration is planned for supported linear algebra operations
-within nonlinear inverse problems.
+Invergent supports optional CUDA acceleration for numerical linear algebra within nonlinear inverse problems.
 
-The current build system supports CUDA-enabled Ceres dependency tests.
-The Invergent solver still uses CPU backends; CUDA execution and runtime
-backend selection are not yet implemented.
+CUDA execution uses the same problem definition, differentiation methods, solver interface, and result representation as the CPU implementation.
 
-CUDA support is optional. The CPU implementation remains the reference
-implementation and must operate independently of CUDA.
+CPU execution remains the default and reference implementation.
 
 ## Execution Model
 
@@ -74,13 +70,21 @@ CPU-only builds must not require CUDA runtime libraries.
 
 ## Diagnostics
 
-The solver must distinguish between CUDA build support, runtime
-availability, requested execution backend, and actual solver execution.
+CUDA build support and runtime availability can be queried through `cuda_status()`.
 
-A CUDA-enabled build or a valid CUDA configuration alone does not
-demonstrate that GPU computation occurred.
+```cpp
+const auto status = invergent::cuda_status();
 
-Dependency errors and native solver diagnostics must be preserved.
+if (status.available()) {
+    // CUDA execution can be requested.
+}
+```
+
+Results report the requested execution configuration, native linear solver, numerical library, and timing statistics.
+
+Unavailable diagnostics remain unset. Native errors and solver termination information are preserved.
+
+CUDA availability and backend diagnostics do not guarantee GPU kernel execution. Actual GPU activity is verified through profiling.
 
 ## Implementation Boundaries
 

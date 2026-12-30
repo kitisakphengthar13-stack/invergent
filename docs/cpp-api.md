@@ -14,13 +14,15 @@ All public interfaces are available through:
 Public symbols belong to the `invergent` namespace. Symbols in
 `invergent::detail` are internal implementation details.
 
-This document describes the initial CPU implementation and
-identifies requirements for future API extensions.
+This document describes the native C++ API for CPU and CUDA execution.
 
 ## Public Interface
 
 | Symbol | Type | Responsibility |
 | --- | --- | --- |
+| `Backend` | Enum | Execution backend selection |
+| `CudaStatus` | Struct | CUDA build support and runtime availability |
+| `cuda_status()` | Function | Queries CUDA runtime device availability |
 | `ParameterId` | Type alias | Parameter block identifier |
 | `Parameters` | Struct | Parameter values and constraints |
 | `Problem` | Class | Inverse problem definition |
@@ -178,6 +180,11 @@ Analytical differentiation is a planned extension.
 ## Solver Configuration
 
 ```cpp
+enum class Backend {
+    CPU,
+    CUDA
+};
+
 enum class LinearSolver {
     DenseQR,
     SparseNormalCholesky
@@ -194,20 +201,43 @@ struct SolverOptions {
     std::optional<double> gradient_tolerance;
 
     std::vector<double> target_tolerances;
+
+    Backend backend = Backend::CPU;
 };
 ```
 
 ### Linear Solvers
 
-| Solver | CPU implementation |
-| --- | --- |
-| `DenseQR` | Eigen dense QR |
-| `SparseNormalCholesky` | Eigen sparse normal Cholesky |
+| Solver | CPU implementation | CUDA implementation |
+| --- | --- | --- |
+| `DenseQR` | Eigen | CUDA |
+| `SparseNormalCholesky` | Eigen Sparse | cuDSS |
 
-Dense QR is the default reference configuration.
+CPU and DenseQR are the default configuration.
 
-Unspecified optional settings retain their native solver
-defaults. Solver options are validated before optimization.
+Unspecified optional settings retain their native solver defaults.
+
+### CUDA Availability
+
+```cpp
+struct CudaStatus {
+    bool build_enabled = false;
+    std::optional<int> device_count;
+    std::string error;
+
+    bool available() const noexcept;
+};
+
+CudaStatus cuda_status();
+```
+
+`build_enabled` indicates whether Invergent was built with CUDA support.
+
+`device_count` reports the number of visible CUDA devices when enumeration succeeds. It remains unset when enumeration is unavailable or fails.
+
+`error` describes unavailable CUDA support or runtime failures.
+
+`available()` indicates that CUDA support is enabled and at least one CUDA device is visible. It does not guarantee successful GPU computation.
 
 ### Target Tolerances
 
@@ -281,6 +311,21 @@ struct Result {
     std::string message;
     std::string evaluation_message;
 
+    std::optional<Backend> requested_backend;
+    std::optional<LinearSolver> requested_linear_solver;
+
+    std::optional<std::string> linear_solver_used;
+    std::optional<std::string> linear_algebra_library;
+
+    std::optional<int> num_linear_solves;
+
+    std::optional<double> total_solver_time;
+    std::optional<double> linear_solver_time;
+    std::optional<double> residual_evaluation_time;
+    std::optional<double> jacobian_evaluation_time;
+
+    std::optional<int> num_iterations;
+
     std::span<const double>
     parameter_block(std::size_t id) const;
 };
@@ -337,6 +382,25 @@ be treated as a verified estimate.
 Convergence does not establish uniqueness, identifiability,
 or global optimality.
 
+### Backend and Timing Diagnostics
+
+| Member | Meaning |
+| --- | --- |
+| `requested_backend` | Requested execution backend |
+| `requested_linear_solver` | Requested linear solver |
+| `linear_solver_used` | Native linear solver used when a linear solve was recorded |
+| `linear_algebra_library` | Native numerical library reported by Ceres |
+| `num_linear_solves` | Number of native linear solver calls |
+| `num_iterations` | Last recorded minimizer iteration number |
+| `total_solver_time` | Total native Ceres solve time |
+| `linear_solver_time` | Time spent in the native linear solver |
+| `residual_evaluation_time` | Residual-only evaluation time |
+| `jacobian_evaluation_time` | Residual and Jacobian evaluation time |
+
+All timing values are expressed in seconds. Unavailable diagnostics remain unset.
+
+Native solver timing does not include the complete Invergent solve operation. Backend diagnostics alone do not establish GPU kernel execution.
+
 ### Parameter Block Access
 
 `parameter_block(id)` returns a read-only view of the
@@ -351,6 +415,8 @@ underlying parameter storage remain valid.
 
 | Condition | Behavior |
 | --- | --- |
+| CUDA requested in a CPU-only build | `std::invalid_argument` |
+| CUDA runtime unavailable | `std::runtime_error` |
 | Invalid parameters | `std::invalid_argument` |
 | Invalid model registration | `std::invalid_argument` |
 | Invalid solver configuration | `std::invalid_argument` |
@@ -394,7 +460,5 @@ before implementation:
 - Complementary solver selection.
 - Parameter sensitivity and identifiability.
 - Parameter uncertainty estimation.
-- Execution device selection and backend diagnostics.
 
-Exact interfaces for these capabilities are not defined
-by the initial CPU API.
+Exact interfaces for these capabilities are not defined by the current API.

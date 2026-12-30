@@ -133,4 +133,19 @@ endif()
 # Benchmarks
 if(INVERGENT_BUILD_BENCHMARKS)
     find_package(benchmark CONFIG REQUIRED)
+
+    add_executable(invergent_benchmarks
+        benchmarks/inversion.cpp
+    )
+
+    target_link_libraries(invergent_benchmarks PRIVATE
+        benchmark::benchmark
+        Invergent::invergent
+    )
+
+    if(INVERGENT_ENABLE_CUDA)
+        target_compile_definitions(invergent_benchmarks PRIVATE
+            INVERGENT_ENABLE_CUDA
+        )
+    endif()
 endif()
