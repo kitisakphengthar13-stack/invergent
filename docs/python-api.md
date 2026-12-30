@@ -105,8 +105,9 @@ Python-defined models use numerical differentiation in the initial
 implementation. The native C++ automatic differentiation interface
 cannot be directly applied to arbitrary Python callables.
 
-Automatic differentiation and user-defined Jacobians require separate
-interfaces and are not part of the initial Python API.
+The native C++ API supports analytical differentiation. A Python
+callback contract for user-defined Jacobians must be defined before
+exposing this capability.
 
 ## Objective Configuration
 

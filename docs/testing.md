@@ -31,7 +31,9 @@ The public API must be tested for:
 - Direct and structured problem construction.
 - Multiple parameter blocks and shared parameters.
 - Parameter bounds and fixed parameters.
-- Automatic and numerical differentiation.
+- Automatic, numerical, and analytical differentiation.
+- Analytical Jacobian layout and parameter block dimensions.
+- Mixed differentiation methods within a single problem.
 - Solver configuration and native defaults.
 - Repeated solves without modifying initial parameters.
 - Parameter block identification and result ordering.
@@ -82,6 +84,8 @@ Validation must cover:
 - Invalid solver options and acceptance tolerances.
 - Non-finite model outputs.
 - Failed model evaluations.
+- Incomplete model outputs and analytical Jacobians.
+- Unsuccessful analytical Jacobian evaluations.
 - Exceptions raised by user-defined models.
 - Problems with no model blocks.
 - Problems with all parameters fixed.
@@ -149,6 +153,8 @@ Measurements include:
 Peak host and device memory usage may be measured separately.
 
 ### Reference Results
+
+These measurements were recorded using the Phase 4 implementation (commit `ebe4f3c`).
 
 Hardware: Intel Core i7-11370H and NVIDIA GeForce RTX 3060 Laptop GPU.
 

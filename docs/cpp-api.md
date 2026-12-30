@@ -118,6 +118,10 @@ A forward model computes predicted observations from parameters.
 Invergent constructs residuals by subtracting target observations
 from model outputs.
 
+The following callback examples apply to automatic and numerical
+differentiation. Analytical callbacks are described in the
+Differentiation section.
+
 ### Direct Model
 
 ```cpp
@@ -226,7 +230,8 @@ Weights represent diagonal weighting matrices. Full covariance weighting is not 
 ```cpp
 enum class Diff {
     Automatic,
-    Numeric
+    Numeric,
+    Analytical
 };
 ```
 
@@ -234,21 +239,55 @@ enum class Diff {
 | --- | --- |
 | `Automatic` | Model supports `double` and Ceres automatic differentiation scalar types |
 | `Numeric` | Model supports evaluation using `double` |
+| `Analytical` | Model provides outputs and analytical Jacobians |
 
 Automatic differentiation is the default.
 
-Numerical differentiation currently uses central finite
-differences with native Ceres settings.
+### Numerical Differentiation
 
-Numerical differentiation may evaluate models at perturbed
-parameter values outside the specified bounds. Components
-that are fixed within a partially variable parameter block
-may also be perturbed during derivative evaluation.
+Numerical differentiation uses central finite differences with native Ceres settings.
 
-Model validity must therefore account for the selected
-differentiation method.
+Numerical differentiation may evaluate models at perturbed parameter values outside the specified bounds. Components that are fixed within a partially variable parameter block may also be perturbed during derivative evaluation.
 
-Analytical differentiation is a planned extension.
+Model validity must therefore account for the selected differentiation method.
+
+### Analytical Differentiation
+
+Select `Diff::Analytical` when registering a model or calling the direct solve interface. The model provides raw outputs and their derivatives through the same callback.
+
+The direct callback receives:
+
+```cpp
+bool model(
+    std::span<const double> parameters,
+    std::span<double> output,
+    std::span<double> jacobian
+);
+```
+
+The structured callback receives:
+
+```cpp
+bool model(
+    const double* const* parameters,
+    std::span<double> output,
+    std::span<const std::span<double>> jacobians
+);
+```
+
+Each Jacobian block is stored in row-major order. For m outputs and a parameter block of n values, the block contains m * n elements. Element `row * n + col` is the derivative of output `row` with respect to parameter `col` in that block.
+
+- An empty Jacobian span indicates that derivatives are not requested.
+- In structured models, non-empty outer spans contain one Jacobian span per parameter block in the order specified during model registration. Individual spans may be empty.
+- Requested Jacobian blocks describe derivatives with respect to the full parameter block, including fixed coordinates within a partially variable block.
+- Every output and requested Jacobian element must be written and finite.
+- The callback must not retain evaluation spans or pointers.
+
+The library applies observation weights to residuals and Jacobians. Robust loss and fixed parameter handling remain responsibilities of Ceres.
+
+Analytical differentiation is supported by observation and regularization models on both execution backends.
+
+The mathematical correctness of user-defined derivatives remains the caller's responsibility.
 
 ## Solver Configuration
 
@@ -318,7 +357,8 @@ Target tolerances define absolute acceptance thresholds for
 individual model outputs.
 
 - An empty tolerance vector disables target acceptance evaluation.
-- A non-empty vector must match the total number of observation outputs.- Tolerances must be finite and non-negative.
+- A non-empty vector must match the total number of observation outputs.
+- Tolerances must be finite and non-negative.
 - Tolerances follow observation model registration and output ordering.
 
 A target is satisfied when every residual meets:
@@ -524,7 +564,6 @@ Result storage belongs to the returned result object.
 The following capabilities require additional public contracts
 before implementation:
 
-- Analytical Jacobians.
 - Nonlinear constraints.
 - Complementary solver selection.
 - Parameter sensitivity and identifiability.

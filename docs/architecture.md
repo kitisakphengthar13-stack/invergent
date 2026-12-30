@@ -100,8 +100,8 @@ model evaluation succeeds.
 Ceres is the primary optimization backend.
 
 It provides nonlinear least-squares optimization, automatic
-and numerical differentiation, parameter constraints, and
-dense and sparse linear solvers.
+and numerical differentiation, interfaces for analytical Jacobians,
+parameter constraints, and dense and sparse linear solvers.
 
 Invergent converts forward model outputs into residuals and
 maps its problem representation to native Ceres parameter
@@ -138,8 +138,9 @@ The model adapter converts forward model outputs into residuals
 and delegates derivative evaluation to the selected method.
 
 Automatic and numerical differentiation use native Ceres
-implementations. Analytical differentiation will extend the
-same model representation.
+implementations. Analytical differentiation uses user-defined
+Jacobians through a native dynamic cost function. All three methods
+share the same model representation and objective configuration.
 
 Differentiation must not alter target observations or the
 meaning of the forward model.
