@@ -44,7 +44,7 @@ namespace invergent {
      * @brief Convenience interface for a single forward model.
      *
      * Constructs a Problem and delegates to the structured solver.
-     * Automatic differentiation requires a generic scalar model.
+     * Analytical models receive an additional row-major Jacobian span.
      */
     template<Diff Method = Diff::Automatic, typename Model>
     [[nodiscard]] Result solve(
@@ -62,25 +62,53 @@ namespace invergent {
             std::move(parameters)
         );
 
-        auto adapted_model =
-            [model = std::forward<Model>(model), size](
-                auto const* const* blocks,
-                auto output
-                ) {
-                    using Scalar = typename decltype(output)::element_type;
+        if constexpr (Method == Diff::Analytical) {
+            auto adapted_model =
+                [model = std::forward<Model>(model), size](
+                    const double* const* blocks,
+                    std::span<double> output,
+                    std::span<const std::span<double>> jacobians
+                    ) {
+                        const auto jacobian = jacobians.empty()
+                            ? std::span<double>{}
+                        : jacobians.front();
 
-                    return model(
-                        std::span<const Scalar>(blocks[0], size),
-                        output
-                    );
-            };
+                        return model(
+                            std::span<const double>(blocks[0], size),
+                            output,
+                            jacobian
+                        );
+                };
 
-        problem.add_model<Method>(
-            { id },
-            std::move(target),
-            std::move(adapted_model),
-            std::move(model_options)
-        );
+            problem.add_model<Method>(
+                { id },
+                std::move(target),
+                std::move(adapted_model),
+                std::move(model_options)
+            );
+        }
+        else {
+            auto adapted_model =
+                [model = std::forward<Model>(model), size](
+                    auto const* const* blocks,
+                    auto output
+                    ) {
+                        using Scalar =
+                            typename decltype(output)::element_type;
+
+                        return model(
+                            std::span<const Scalar>(blocks[0], size),
+                            output
+                        );
+                };
+
+            problem.add_model<Method>(
+                { id },
+                std::move(target),
+                std::move(adapted_model),
+                std::move(model_options)
+            );
+        }
 
         return solve(problem, options);
     }

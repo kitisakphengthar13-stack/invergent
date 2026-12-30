@@ -11,6 +11,9 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include <algorithm>
+#include <limits>
+#include <ceres/dynamic_cost_function.h>
 
 #include <ceres/dynamic_autodiff_cost_function.h>
 #include <ceres/dynamic_numeric_diff_cost_function.h>
@@ -37,7 +40,8 @@ namespace invergent {
     /** @brief Residual differentiation method. */
     enum class Diff {
         Automatic,
-        Numeric
+        Numeric,
+        Analytical
     };
 
     /** @brief Supported robust loss functions. */
@@ -102,6 +106,13 @@ namespace invergent {
                 try {
                     std::span<T> output(residuals, target.size());
 
+                    // Preserve detection of incomplete model evaluations after weighting.
+                    std::fill(
+                        output.begin(),
+                        output.end(),
+                        T(std::numeric_limits<double>::quiet_NaN())
+                    );
+
                     if (!model(parameters, output)) {
                         return false;
                     }
@@ -121,6 +132,127 @@ namespace invergent {
                     return false;
                 }
             }
+        };
+
+        /**
+         * @brief Native cost function for user-defined analytical Jacobians.
+         *
+         * The callback produces raw model outputs and ambient Jacobians.
+         * Observation weighting is applied before returning values to Ceres.
+         */
+        template<typename Model>
+        class AnalyticalCostFunction final
+            : public ceres::DynamicCostFunction {
+        public:
+            AnalyticalCostFunction(
+                const Model& model,
+                std::span<const double> target,
+                std::span<const double> sqrt_weights,
+                EvaluationFailure& failure
+            )
+                : model_(model),
+                target_(target),
+                sqrt_weights_(sqrt_weights),
+                failure_(failure) {
+            }
+
+            bool Evaluate(
+                double const* const* parameters,
+                double* residuals,
+                double** jacobians
+            ) const override {
+                try {
+                    const auto rows = target_.size();
+                    const auto& sizes = parameter_block_sizes();
+
+                    const double invalid =
+                        std::numeric_limits<double>::quiet_NaN();
+
+                    std::span<double> output(residuals, rows);
+
+                    std::fill(output.begin(), output.end(), invalid);
+
+                    std::vector<std::span<double>> jacobian_blocks;
+
+                    // Expose only Jacobian blocks requested by Ceres.
+                    if (jacobians != nullptr) {
+                        jacobian_blocks.resize(sizes.size());
+
+                        for (std::size_t i = 0; i < sizes.size(); ++i) {
+                            if (jacobians[i] == nullptr) {
+                                continue;
+                            }
+
+                            const auto columns =
+                                static_cast<std::size_t>(sizes[i]);
+
+                            auto& block = jacobian_blocks[i];
+
+                            block = std::span<double>(
+                                jacobians[i],
+                                rows * columns
+                            );
+
+                            std::fill(
+                                block.begin(),
+                                block.end(),
+                                invalid
+                            );
+                        }
+                    }
+
+                    if (!model_(
+                        parameters,
+                        output,
+                        std::span<const std::span<double>>(jacobian_blocks)
+                    )) {
+                        return false;
+                    }
+
+                    // Subtract observations and apply residual weights.
+                    for (std::size_t row = 0; row < rows; ++row) {
+                        output[row] -= target_[row];
+
+                        if (!sqrt_weights_.empty()) {
+                            output[row] *= sqrt_weights_[row];
+                        }
+                    }
+
+                    // Each Jacobian row has the same weight as its residual.
+                    if (!sqrt_weights_.empty()) {
+                        for (std::size_t i = 0;
+                            i < jacobian_blocks.size(); ++i) {
+                            auto block = jacobian_blocks[i];
+
+                            if (block.empty()) {
+                                continue;
+                            }
+
+                            const auto columns =
+                                static_cast<std::size_t>(sizes[i]);
+
+                            for (std::size_t row = 0; row < rows; ++row) {
+                                for (std::size_t col = 0; col < columns; ++col) {
+                                    block[row * columns + col] *=
+                                        sqrt_weights_[row];
+                                }
+                            }
+                        }
+                    }
+
+                    return true;
+                }
+                catch (...) {
+                    failure_.capture();
+                    return false;
+                }
+            }
+
+        private:
+            const Model& model_;
+            std::span<const double> target_;
+            std::span<const double> sqrt_weights_;
+            EvaluationFailure& failure_;
         };
 
     } // namespace detail
@@ -228,17 +360,22 @@ namespace invergent {
             Model&& model,
             ModelOptions options
         ) {
+            static_assert(
+                Method == Diff::Automatic ||
+                Method == Diff::Numeric ||
+                Method == Diff::Analytical,
+                "Unsupported differentiation method."
+                );
+
             validate_model(parameters, target, options);
 
             using ModelType = std::decay_t<Model>;
-            using Adapter = detail::ModelAdapter<ModelType>;
 
             auto stored_model = std::make_shared<const ModelType>(
                 std::forward<Model>(model)
             );
 
-            // Precompute square roots so weights are not repeatedly
-            // transformed during residual and Jacobian evaluation.
+            // Precompute square roots of weights for residuals and Jacobians.
             auto sqrt_weights = std::move(options.weights);
 
             for (double& weight : sqrt_weights) {
@@ -257,31 +394,55 @@ namespace invergent {
                     detail::EvaluationFailure& failure
                     ) -> std::unique_ptr<ceres::DynamicCostFunction> {
 
-                        Adapter adapter{
-                            *stored_model,
-                            values,
-                            sqrt_weights,
-                            failure
-                        };
-
-                        if constexpr (Method == Diff::Automatic) {
+                        if constexpr (Method == Diff::Analytical) {
                             return std::make_unique<
-                                ceres::DynamicAutoDiffCostFunction<Adapter>
-                            >(std::make_unique<Adapter>(adapter));
+                                detail::AnalyticalCostFunction<ModelType>
+                            >(
+                                *stored_model,
+                                values,
+                                sqrt_weights,
+                                failure
+                            );
                         }
                         else {
-                            return std::make_unique<
-                                ceres::DynamicNumericDiffCostFunction<Adapter>
-                            >(std::make_unique<const Adapter>(adapter));
+                            using Adapter = detail::ModelAdapter<ModelType>;
+
+                            Adapter adapter{
+                                *stored_model,
+                                values,
+                                sqrt_weights,
+                                failure
+                            };
+
+                            if constexpr (Method == Diff::Automatic) {
+                                return std::make_unique<
+                                    ceres::DynamicAutoDiffCostFunction<Adapter>
+                                >(std::make_unique<Adapter>(adapter));
+                            }
+                            else {
+                                return std::make_unique<
+                                    ceres::DynamicNumericDiffCostFunction<Adapter>
+                                >(std::make_unique<const Adapter>(adapter));
+                            }
                         }
                 };
 
+            // Final predictions require only raw model outputs.
             block.predict =
                 [stored_model](
                     const double* const* parameters,
                     std::span<double> output
                     ) {
-                        return (*stored_model)(parameters, output);
+                        if constexpr (Method == Diff::Analytical) {
+                            return (*stored_model)(
+                                parameters,
+                                output,
+                                std::span<const std::span<double>>{}
+                                );
+                        }
+                        else {
+                            return (*stored_model)(parameters, output);
+                        }
                 };
 
             return block;

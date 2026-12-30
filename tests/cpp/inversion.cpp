@@ -1594,3 +1594,409 @@ TEST(Inversion, RegularizationPreservesException) {
         std::logic_error
     );
 }
+
+TEST(Inversion, AnalyticalDifferentiation) {
+    using namespace invergent;
+
+    const Backend backends[] = {
+        Backend::CPU,
+#ifdef INVERGENT_ENABLE_CUDA
+        Backend::CUDA,
+#endif
+    };
+
+    const LinearSolver solvers[] = {
+        LinearSolver::DenseQR,
+        LinearSolver::SparseNormalCholesky
+    };
+
+    for (const auto backend : backends) {
+        SCOPED_TRACE(static_cast<int>(backend));
+
+        for (const auto solver : solvers) {
+            SCOPED_TRACE(static_cast<int>(solver));
+
+            const auto result = solve<Diff::Analytical>(
+                [](std::span<const double> p,
+                    std::span<double> y,
+                    std::span<double> jacobian) {
+                        y[0] = p[0] * p[0] + p[1];
+                        y[1] = p[0] - p[1];
+
+                        if (!jacobian.empty()) {
+                            jacobian[0] = 2.0 * p[0];
+                            jacobian[1] = 1.0;
+                            jacobian[2] = 1.0;
+                            jacobian[3] = -1.0;
+                        }
+
+                        return true;
+                },
+                { 19.0, 1.0 },
+                {
+                    .initial = { 1.0, 1.0 },
+                    .lower = { 0.0, 0.0 }
+                },
+                {
+                    .linear_solver = solver,
+                    .function_tolerance = 1e-12,
+                    .parameter_tolerance = 1e-12,
+                    .gradient_tolerance = 1e-12,
+                    .target_tolerances = { 1e-6, 1e-6 },
+                    .backend = backend
+                }
+            );
+
+            ASSERT_TRUE(result.solution_usable) << result.message;
+            ASSERT_TRUE(result.target_met.has_value());
+            ASSERT_EQ(result.parameters.size(), 2);
+
+            EXPECT_TRUE(*result.target_met);
+            EXPECT_NEAR(result.parameters[0], 4.0, 1e-6);
+            EXPECT_NEAR(result.parameters[1], 3.0, 1e-6);
+        }
+    }
+}
+
+TEST(Inversion, AnalyticalExtendedObjective) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 0.0 }
+        });
+
+    problem.add_model<Diff::Numeric>(
+        { id },
+        { 0.0 },
+        [](const double* const* p, std::span<double> y) {
+            y[0] = p[0][0];
+            return true;
+        },
+        { .weights = { 1.0 } }
+    );
+
+    problem.add_model<Diff::Automatic>(
+        { id },
+        { 10.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+            return true;
+        },
+        { .weights = { 3.0 } }
+    );
+
+    auto analytical = [](
+        const double* const* p,
+        std::span<double> y,
+        std::span<const std::span<double>> jacobians
+        ) {
+            y[0] = p[0][0];
+
+            if (!jacobians.empty() && !jacobians[0].empty()) {
+                jacobians[0][0] = 1.0;
+            }
+
+            return true;
+        };
+
+    problem.add_model<Diff::Analytical>(
+        { id },
+        { 100.0 },
+        analytical,
+        {
+            .weights = { 4.0 },
+            .loss = RobustLoss{ Loss::Huber, 1.0 }
+        }
+    );
+
+    problem.add_regularization<Diff::Analytical>(
+        { id },
+        { 0.0 },
+        analytical,
+        { .weights = { 2.0 } }
+    );
+
+    const Backend backends[] = {
+        Backend::CPU,
+#ifdef INVERGENT_ENABLE_CUDA
+        Backend::CUDA,
+#endif
+    };
+
+    const LinearSolver solvers[] = {
+        LinearSolver::DenseQR,
+        LinearSolver::SparseNormalCholesky
+    };
+
+    const double expected = 16.0 / 3.0;
+
+    const double expected_cost =
+        0.5 * (
+            expected * expected +
+            3.0 * std::pow(expected - 10.0, 2) +
+            2.0 * expected * expected
+            ) +
+        2.0 * std::abs(expected - 100.0) - 0.5;
+
+    for (const auto backend : backends) {
+        SCOPED_TRACE(static_cast<int>(backend));
+
+        for (const auto solver : solvers) {
+            SCOPED_TRACE(static_cast<int>(solver));
+
+            const auto result = solve(
+                problem,
+                {
+                    .linear_solver = solver,
+                    .function_tolerance = 1e-14,
+                    .parameter_tolerance = 1e-12,
+                    .gradient_tolerance = 1e-12,
+                    .target_tolerances = { 6.0, 6.0, 95.0 },
+                    .backend = backend
+                }
+            );
+
+            ASSERT_TRUE(result.solution_usable) << result.message;
+            ASSERT_TRUE(result.final_cost.has_value());
+            ASSERT_TRUE(result.residuals.has_value());
+            ASSERT_TRUE(result.target_met.has_value());
+
+            EXPECT_NEAR(result.parameter_block(id)[0], expected, 1e-6);
+            EXPECT_NEAR(*result.final_cost, expected_cost, 1e-8);
+
+            ASSERT_EQ(result.residuals->size(), 3);
+
+            EXPECT_NEAR((*result.residuals)[0], expected, 1e-6);
+            EXPECT_NEAR((*result.residuals)[1], expected - 10.0, 1e-6);
+            EXPECT_NEAR((*result.residuals)[2], expected - 100.0, 1e-6);
+
+            EXPECT_TRUE(*result.target_met);
+        }
+    }
+}
+
+TEST(Inversion, AnalyticalStructuredJacobian) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto a = problem.add_parameters({
+        .initial = { 1.0, 2.0 },
+        .fixed_indices = { 1 }
+        });
+
+    const auto b = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    const auto c = problem.add_parameters({
+        .initial = { 3.0 },
+        .fixed_indices = { 0 }
+        });
+
+    problem.add_model<Diff::Analytical>(
+        { a, b, c },
+        { 16.0, 4.0 },
+        [](const double* const* p,
+            std::span<double> y,
+            std::span<const std::span<double>> jacobians) {
+                y[0] =
+                    p[0][0] + 2.0 * p[0][1] +
+                    p[1][0] + p[2][0];
+
+                y[1] =
+                    2.0 * p[0][0] - p[0][1] -
+                    p[1][0] + p[2][0];
+
+                if (!jacobians.empty()) {
+                    if (jacobians.size() != 3 ||
+                        !jacobians[2].empty()) {
+                        return false;
+                    }
+
+                    if (!jacobians[0].empty()) {
+                        auto jacobian = jacobians[0];
+
+                        if (jacobian.size() != 4) {
+                            return false;
+                        }
+
+                        jacobian[0] = 1.0;
+                        jacobian[1] = 2.0;
+                        jacobian[2] = 2.0;
+                        jacobian[3] = -1.0;
+                    }
+
+                    if (!jacobians[1].empty()) {
+                        auto jacobian = jacobians[1];
+
+                        if (jacobian.size() != 2) {
+                            return false;
+                        }
+
+                        jacobian[0] = 1.0;
+                        jacobian[1] = -1.0;
+                    }
+                }
+
+                return true;
+        }
+    );
+
+    const auto result = solve(
+        problem,
+        {
+            .linear_solver = LinearSolver::SparseNormalCholesky,
+            .function_tolerance = 1e-12,
+            .parameter_tolerance = 1e-12,
+            .gradient_tolerance = 1e-12
+        }
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+
+    EXPECT_NEAR(result.parameter_block(a)[0], 4.0, 1e-6);
+    EXPECT_DOUBLE_EQ(result.parameter_block(a)[1], 2.0);
+
+    EXPECT_NEAR(result.parameter_block(b)[0], 5.0, 1e-6);
+    EXPECT_DOUBLE_EQ(result.parameter_block(c)[0], 3.0);
+}
+
+TEST(Inversion, AnalyticalAllParametersFixed) {
+    using namespace invergent;
+
+    const auto result = solve<Diff::Analytical>(
+        [](auto p, auto y, auto jacobian) {
+            EXPECT_TRUE(jacobian.empty());
+
+            y[0] = p[0] * p[0];
+
+            return true;
+        },
+        { 9.0 },
+        {
+            .initial = { 3.0 },
+            .fixed_indices = { 0 }
+        },
+        {
+            .target_tolerances = { 1e-6 }
+        }
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+    ASSERT_TRUE(result.final_cost.has_value());
+    ASSERT_TRUE(result.target_met.has_value());
+
+    EXPECT_DOUBLE_EQ(result.parameters[0], 3.0);
+    EXPECT_DOUBLE_EQ(*result.final_cost, 0.0);
+    EXPECT_TRUE(*result.target_met);
+}
+
+TEST(Inversion, AnalyticalEvaluationFailure) {
+    using namespace invergent;
+
+    const auto result = solve<Diff::Analytical>(
+        [](auto p, auto y, auto jacobian) {
+            y[0] = p[0];
+
+            if (!jacobian.empty()) {
+                return false;
+            }
+
+            return true;
+        },
+        { 3.0 },
+        { .initial = { 1.0 } }
+    );
+
+    EXPECT_FALSE(result.solution_usable);
+    EXPECT_FALSE(result.predicted.has_value());
+    EXPECT_FALSE(result.residuals.has_value());
+}
+
+TEST(Inversion, AnalyticalPreservesException) {
+    using namespace invergent;
+
+    auto model = [](auto p, auto y, auto jacobian) -> bool {
+        y[0] = p[0];
+
+        if (!jacobian.empty()) {
+            throw std::logic_error(
+                "Analytical Jacobian evaluation failed."
+            );
+        }
+
+        return true;
+        };
+
+    EXPECT_THROW(
+        (void)solve<Diff::Analytical>(
+            model,
+            { 3.0 },
+            { .initial = { 1.0 } }
+        ),
+        std::logic_error
+    );
+}
+
+TEST(Inversion, AnalyticalIncompleteJacobian) {
+    using namespace invergent;
+
+    const auto result = solve<Diff::Analytical>(
+        [](auto p, auto y, auto jacobian) {
+            y[0] = p[0];
+            y[1] = p[0];
+
+            if (!jacobian.empty()) {
+                jacobian[0] = 1.0;
+
+                // Intentionally leave the second element unwritten.
+            }
+
+            return true;
+        },
+        { 3.0, 0.0 },
+        { .initial = { 1.0 } },
+        {},
+        { .weights = { 1.0, 0.0 } }
+    );
+
+    EXPECT_FALSE(result.solution_usable);
+    EXPECT_FALSE(result.predicted.has_value());
+}
+
+TEST(Inversion, IncompleteWeightedModelOutput) {
+    using namespace invergent;
+
+    auto model = [](auto p, auto y) {
+        y[0] = p[0];
+
+        // Intentionally leave the second output unwritten.
+
+        return true;
+        };
+
+    const auto automatic = solve<Diff::Automatic>(
+        model,
+        { 3.0, 0.0 },
+        { .initial = { 1.0 } },
+        {},
+        { .weights = { 1.0, 0.0 } }
+    );
+
+    const auto numeric = solve<Diff::Numeric>(
+        model,
+        { 3.0, 0.0 },
+        { .initial = { 1.0 } },
+        {},
+        { .weights = { 1.0, 0.0 } }
+    );
+
+    EXPECT_FALSE(automatic.solution_usable);
+    EXPECT_FALSE(numeric.solution_usable);
+
+    EXPECT_FALSE(automatic.predicted.has_value());
+    EXPECT_FALSE(numeric.predicted.has_value());
+}
