@@ -2,16 +2,17 @@
 
 ## Overview
 
-Invergent provides Python bindings to its native C++ library through
-pybind11. Problem validation, differentiation, optimization, and result
-evaluation remain responsibilities of the C++ implementation.
+This document defines the planned Python bindings to the native C++
+library through pybind11. The bindings are not yet implemented.
+Problem validation, differentiation, optimization, and result evaluation
+remain responsibilities of the C++ implementation.
 
 The Python interface follows the numerical contract defined in
 [cpp-api.md](cpp-api.md) while using Python conventions.
 
 ## Public Interface
 
-The initial Python package exposes the following objects.
+The initial Python package will expose the following objects.
 
 | Object | Description |
 | --- | --- |
@@ -53,7 +54,7 @@ import invergent as inv
 problem = inv.Problem()
 
 a = problem.add_parameters(inv.Parameters(initial=[1.0]))
-b = problem.add_parameters(inv.Parameters(initial=[1.0]))
+b = problem.add_parameters(inv.Parameters(initial=[2.0]))
 
 problem.add_model(
     parameters=[a, b],
@@ -66,6 +67,9 @@ result = inv.solve(problem)
 print(result.parameter_block(a))
 print(result.parameter_block(b))
 ```
+
+This example has two solutions: `(2, 3)` and `(3, 2)`. The returned
+estimate depends on the initial values and optimization path.
 
 Parameter identifiers and model registration order follow the C++ API.
 

@@ -7,8 +7,8 @@ optimization, and result representation.
 
 The native C++ implementation is the computational core.
 External numerical libraries provide optimization and linear
-algebra capabilities. Python bindings expose the same core
-without duplicating its implementation.
+algebra capabilities. The planned Python bindings will expose the same
+core without duplicating its implementation.
 
 ## System Architecture
 
@@ -79,15 +79,16 @@ Direct problems are converted into this same representation.
 ## Execution Flow
 
 1. Register parameter blocks and forward models.
-2. Validate problem definitions and solver configuration.
+2. Validate the problem and target tolerances.
 3. Create independent working parameter storage.
 4. Construct the native optimization problem.
 5. Register parameter constraints and residual blocks.
-6. Execute numerical optimization.
-7. Retrieve estimated parameters and native solver diagnostics.
-8. Evaluate final model predictions and residuals.
-9. Evaluate target acceptance when requested.
-10. Construct and return the result.
+6. Configure and validate the native solver options.
+7. Execute numerical optimization.
+8. Construct the result with parameter estimates and native diagnostics.
+9. Evaluate final predictions and residuals if the solution is usable.
+10. Evaluate target acceptance if requested and final evaluation succeeds.
+11. Return the result.
 
 Each solve operation constructs a new native optimization
 problem. The registered problem definition remains unchanged.
@@ -182,8 +183,8 @@ extensions of the diagnostics responsibilities.
 
 ## Python Integration
 
-Python bindings communicate directly with the native C++ API
-through pybind11.
+The planned Python bindings will communicate directly with the native
+C++ API through pybind11.
 
 ```text
 Python API

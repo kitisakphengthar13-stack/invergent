@@ -2,8 +2,12 @@
 
 ## Overview
 
-Invergent uses CUDA to accelerate supported linear algebra operations
+CUDA acceleration is planned for supported linear algebra operations
 within nonlinear inverse problems.
+
+The current build system supports CUDA-enabled Ceres dependency tests.
+The Invergent solver still uses CPU backends; CUDA execution and runtime
+backend selection are not yet implemented.
 
 CUDA support is optional. The CPU implementation remains the reference
 implementation and must operate independently of CUDA.

@@ -17,16 +17,18 @@ Dependencies are managed through vcpkg manifest mode.
 | Dependency | Purpose |
 | --- | --- |
 | Eigen | Numerical linear algebra. |
-| Ceres Solver | Nonlinear least-squares optimization. |
+| Ceres Solver (2.3) | Nonlinear least-squares optimization. |
 | NLopt | Planned complementary optimization methods. |
 | CUDA Toolkit | Optional GPU acceleration. |
-| cuDSS | CUDA sparse direct linear solving. |
+| cuDSS (1.0.0) | Optional CUDA sparse direct linear solving. |
 | pybind11 | Python bindings. |
 | GoogleTest | C++ testing. |
 | Google Benchmark | Performance evaluation. |
 
 The Ceres overlay port in `ports/ceres/` provides the required
 Ceres configuration, including optional CUDA and cuDSS support.
+The listed versions are the versions requested by CMake; the overlay
+pins a specific Ceres development revision.
 
 ## Build Options
 
@@ -64,7 +66,7 @@ cmake --build out/build/x64-debug
 ### Release
 
 ```powershell
-cmake --preset x64-release -DINVERGENT_ENABLE_CUDA=OFF
+cmake --preset x64-release -DINVERGENT_ENABLE_CUDA=OFF -DINVERGENT_BUILD_TESTS=ON
 cmake --build out/build/x64-release
 ```
 
@@ -100,7 +102,10 @@ executing CUDA-enabled binaries.
 | `dependency_tests` | External dependency verification. |
 | `invergent_tests` | Invergent core verification. |
 
-The library can be consumed directly as a CMake subproject.
+The library can be consumed as a CMake subproject when the parent
+project provides the required dependencies. With vcpkg manifest mode,
+the parent project must arrange the dependencies and requested features
+before its first `project()` call.
 
 ```cmake
 add_subdirectory(invergent)
@@ -114,6 +119,7 @@ target_link_libraries(application PRIVATE
 
 ```powershell
 ctest --test-dir out/build/x64-debug --output-on-failure
+ctest --test-dir out/build/x64-release --output-on-failure
 ```
 
 For CUDA-enabled builds:
@@ -126,7 +132,8 @@ See [testing.md](testing.md) for validation requirements.
 
 ## Python Bindings
 
-Python bindings are enabled through `INVERGENT_BUILD_PYTHON`.
+`INVERGENT_BUILD_PYTHON` currently configures the Python and pybind11
+dependencies.
 
 The Python extension target, package configuration, installation
 rules, and wheel generation are pending implementation.
