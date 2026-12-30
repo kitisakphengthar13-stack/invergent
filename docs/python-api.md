@@ -20,9 +20,10 @@ The initial Python package will expose the following objects.
 | `CudaStatus` | CUDA build support and runtime availability. |
 | `cuda_status` | Queries native CUDA availability. |
 | `Parameters` | Initial values, bounds, and fixed parameter indices. |
-| `Problem` | Parameter blocks, forward models, and target values. |
+| `Problem` | Parameter blocks, forward models, target values, and nonlinear constraints. |
 | `LinearSolver` | Linear solver selection. |
 | `SolverOptions` | Solver configuration and acceptance tolerances. |
+| `NloptOptions` | Planned exposure of native NLopt algorithm and stopping options. |
 | `Result` | Estimated parameters and solver diagnostics. |
 | `solve` | Solves a direct or structured inverse problem. |
 | `Loss` | Robust loss selection. |
@@ -115,6 +116,8 @@ The Python interface will expose native observation weights, robust loss functio
 
 Objective contributions, raw observation residuals, and target acceptance follow the C++ API contract.
 
+Nonlinear equality and inequality constraints are also planned for the Python interface. They use the native constraint contract and remain separate from the objective. Python callback and algorithm-enum bindings will be defined during binding implementation.
+
 ## Solver Configuration
 
 The Python interface preserves the native solver options:
@@ -127,10 +130,11 @@ The Python interface preserves the native solver options:
 - `parameter_tolerance`
 - `gradient_tolerance`
 - `target_tolerances`
+- `nlopt`
 
-Unspecified options retain their native defaults.
+Unspecified options retain their native defaults, subject to the C++ validation contract. NLopt selection is explicit and requires an applicable stopping criterion when free coordinates exist. The native Ceres-specific options are not interchangeable with NLopt stopping settings.
 
-CPU is the default execution backend. CUDA must be explicitly requested and follows the native execution contract defined in [cuda.md](cuda.md).
+CPU is the default execution backend. CUDA must be explicitly requested and follows the native execution contract defined in [cuda.md](cuda.md). NLopt operates on the CPU only.
 
 ## Result Contract
 
@@ -157,6 +161,11 @@ The Python result exposes:
 - `termination`
 - `message`
 - `evaluation_message`
+- `requested_nlopt_algorithm`
+- `nlopt_result_code`
+- `num_objective_evaluations`
+- `constraint_values`
+- `constraints_met`
 - `parameter_block(id)`
 
 Result values and termination semantics remain consistent with the
@@ -194,6 +203,7 @@ Python bindings must be tested for:
 - Package installation and import.
 - Direct and structured problem solving.
 - Shared parameter blocks, bounds, and fixed parameters.
+- NLopt optimization and nonlinear constraint callbacks, including result diagnostics.
 - Numerical differentiation.
 - Numerical consistency with equivalent C++ problems.
 - Invalid inputs and callback outputs.

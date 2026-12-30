@@ -41,6 +41,11 @@ The public API must be tested for:
 - Robust loss functions and residual block semantics.
 - Regularization with shared parameter blocks.
 - Combined objective evaluation across CPU and CUDA backends.
+- NLopt derivative-free, gradient-based, and global search methods.
+- Mixed differentiation, weighted and robust objective consistency, and regularization with NLopt.
+- Scalar and vector-valued nonlinear constraints, including analytical Jacobians and shared or fixed coordinates.
+- Feasible and infeasible fully fixed problems.
+- NLopt termination codes, evaluation limits, and unavailable Ceres-specific diagnostics.
 
 Both Dense QR and Sparse Normal Cholesky must be validated.
 
@@ -92,6 +97,8 @@ Validation must cover:
 - Invalid observation weights and robust loss configurations.
 - Invalid regularization registration.
 - Exception propagation from regularization models.
+- Invalid nonlinear constraint registrations, unsupported algorithm configurations, missing NLopt stopping criteria, and unbounded global search.
+- NLopt objective and constraint evaluation failures, incomplete constraint outputs and Jacobians, and preservation of callback exceptions.
 
 Unavailable result fields must retain their documented optional state.
 
@@ -103,7 +110,8 @@ CUDA validation requires both CPU-only and CUDA-enabled builds.
 
 Tests must verify:
 
-- CPU execution within a CUDA-enabled build.
+- CPU execution within a CUDA-enabled build, including NLopt.
+- Rejection of NLopt with `Backend::CUDA`.
 - CUDA Dense QR execution.
 - cuDSS Sparse Normal Cholesky execution.
 - Numerical consistency between CPU and CUDA results.
@@ -187,6 +195,19 @@ All benchmark repetitions completed without numerical validation errors. The max
 These results describe the tested workloads and hardware. They do not establish a universal backend selection threshold.
 
 GPU execution was independently verified using NVIDIA Nsight Systems. Peak memory usage was not quantified in this benchmark report.
+
+## Phase 7 Validation
+
+The Phase 7 source commit `401ce0c` adds 20 C++ test cases for NLopt optimization and nonlinear constraints. All four configurations passed on the development machine as reported by the project author:
+
+| Configuration | CTest result |
+| --- | ---: |
+| CPU Debug | 70/70 |
+| CPU Release | 70/70 |
+| CUDA Debug | 76/76 |
+| CUDA Release | 76/76 |
+
+These results establish the tested capabilities, not exhaustive validation of every NLopt algorithm or algorithm-specific option. The benchmark reference results above remain measurements from Phase 4; no Phase 7 performance measurements are claimed.
 
 ## Validation Matrix
 

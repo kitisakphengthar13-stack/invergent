@@ -29,6 +29,7 @@ This document describes the native C++ API for CPU and CUDA execution.
 | `Diff` | Enum | Differentiation method |
 | `LinearSolver` | Enum | Linear solver selection |
 | `SolverOptions` | Struct | Solver configuration |
+| `NloptOptions` | Struct | Native NLopt algorithm and stopping options |
 | `Result` | Struct | Estimated values and diagnostics |
 | `solve()` | Function | Numerical optimization |
 | `Loss` | Enum | Robust loss selection |
@@ -85,10 +86,24 @@ public:
         Model&& model,
         ModelOptions options = {}
     );
+
+    template<Diff Method = Diff::Automatic, typename Model>
+    void add_equality_constraint(
+        std::vector<ParameterId> parameters,
+        std::vector<double> tolerances,
+        Model&& model
+    );
+
+    template<Diff Method = Diff::Automatic, typename Model>
+    void add_inequality_constraint(
+        std::vector<ParameterId> parameters,
+        std::vector<double> tolerances,
+        Model&& model
+    );
 };
 ```
 
-A Problem owns parameter definitions, observation models, regularization models, and their objective configurations.
+A Problem owns parameter definitions, observation models, regularization models, nonlinear constraints, and their configurations.
 
 ### Parameter Registration
 
@@ -96,7 +111,8 @@ A Problem owns parameter definitions, observation models, regularization models,
 its identifier. Identifiers are zero-based and assigned in
 registration order.
 
-Parameter blocks that are not referenced by any observation or regularization model do not contribute to the objective.
+Parameter blocks that are not referenced by any observation or regularization model do not contribute to the objective, but may be referenced by nonlinear constraints.
+
 ### Model Registration
 
 `add_model()` associates a forward model with parameter blocks
@@ -109,8 +125,15 @@ and target observations.
 - Target observations must be finite and non-empty.
 - The number of target values determines the model output size.
 
-Parameter blocks that are not referenced by any model do not
-contribute to the objective.
+Parameter blocks that are not referenced by any observation or regularization model do not contribute to the objective.
+
+### Nonlinear Constraints
+
+`add_equality_constraint()` registers a vector-valued function $h(x)=0$. `add_inequality_constraint()` registers a vector-valued function $g(x)\leq 0$. The tolerance vector determines the output dimension and must be non-empty, finite, and non-negative. Parameter block registration and differentiation follow the structured model contract.
+
+The callback must return signed constraint values relative to zero, not squared violations or penalties. A constraint is satisfied at the returned parameters when each equality component satisfies $|h_i(x)|\leq \epsilon_i$ and each inequality component satisfies $g_i(x)\leq \epsilon_i$. Tolerances are passed to NLopt for its stopping tests and used for the final feasibility check; they do not shift the mathematical constraint.
+
+Constraints require explicit NLopt selection. They are not part of the least-squares objective and do not appear in observation predictions, residuals, or target tolerances.
 
 ## Model Contract
 
@@ -159,8 +182,7 @@ model registration.
 - Repeated evaluations at identical parameters should produce
   consistent results.
 
-An unsuccessful evaluation does not necessarily terminate
-the entire optimization process.
+In Ceres, an unsuccessful evaluation does not necessarily terminate the entire optimization process. In NLopt, a failed objective or constraint evaluation requests a forced stop. Original callback exceptions are rethrown.
 
 ## Objective Configuration
 
@@ -225,6 +247,8 @@ $$
 
 Weights represent diagonal weighting matrices. Full covariance weighting is not provided directly by `ModelOptions`.
 
+Ceres minimizes the least-squares formulation directly. NLopt uses the same scalar objective and, when requested, its gradient evaluated by Ceres. Nonlinear constraints are not included in this objective.
+
 ## Differentiation
 
 ```cpp
@@ -283,9 +307,9 @@ Each Jacobian block is stored in row-major order. For m outputs and a parameter 
 - Every output and requested Jacobian element must be written and finite.
 - The callback must not retain evaluation spans or pointers.
 
-The library applies observation weights to residuals and Jacobians. Robust loss and fixed parameter handling remain responsibilities of Ceres.
+The library applies observation weights to residuals and Jacobians. Ceres handles robust loss and the objective's fixed parameter manifolds. For NLopt, requested constraint Jacobians are mapped from the full parameter blocks to the free coordinates.
 
-Analytical differentiation is supported by observation and regularization models on both execution backends.
+Analytical differentiation is supported by observation and regularization models on both execution backends and by nonlinear constraints with NLopt. Derivative-free algorithms do not request Jacobians.
 
 The mathematical correctness of user-defined derivatives remains the caller's responsibility.
 
@@ -302,6 +326,22 @@ enum class LinearSolver {
     SparseNormalCholesky
 };
 
+struct NloptOptions {
+    explicit NloptOptions(nlopt::algorithm method);
+
+    nlopt::algorithm algorithm;
+
+    std::optional<int> max_evaluations;
+    std::optional<double> max_time;
+    std::optional<double> stop_value;
+    std::optional<double> ftol_rel;
+    std::optional<double> ftol_abs;
+    std::optional<double> xtol_rel;
+    std::optional<double> xtol_abs;
+    std::optional<unsigned> population;
+    std::optional<nlopt::algorithm> local_algorithm;
+};
+
 struct SolverOptions {
     LinearSolver linear_solver = LinearSolver::DenseQR;
 
@@ -315,8 +355,11 @@ struct SolverOptions {
     std::vector<double> target_tolerances;
 
     Backend backend = Backend::CPU;
+    std::optional<NloptOptions> nlopt;
 };
 ```
+
+When `nlopt` is unset, Ceres remains the default optimizer.
 
 ### Linear Solvers
 
@@ -328,6 +371,35 @@ struct SolverOptions {
 CPU and DenseQR are the default configuration.
 
 Unspecified optional settings retain their native solver defaults.
+
+### NLopt Optimization
+
+Set `SolverOptions::nlopt` to explicitly select a native NLopt algorithm:
+
+```cpp
+invergent::SolverOptions options;
+options.nlopt.emplace(nlopt::LD_SLSQP);
+options.nlopt->max_evaluations = 1000;
+options.nlopt->xtol_rel = 1e-8;
+```
+
+The native `nlopt::algorithm` enum is available through the public C++ header. Algorithm support, bounds, and nonlinear constraint requirements depend on the installed NLopt implementation. For example, COBYLA supports derivative-free constrained local search, SLSQP supports gradient-based constrained local search, and DIRECT-L requires a finite search domain for global search. No automatic algorithm selection or CUDA fallback is provided.
+
+| NLopt option | Meaning |
+| --- | --- |
+| `max_evaluations` | Native objective evaluation limit |
+| `max_time` | Native optimization time limit in seconds |
+| `stop_value` | Objective threshold for early termination |
+| `ftol_rel`, `ftol_abs` | Relative and absolute objective tolerances |
+| `xtol_rel`, `xtol_abs` | Relative and uniform absolute parameter tolerances |
+| `population` | Native population configuration, where applicable |
+| `local_algorithm` | Explicit subsidiary optimizer selection, where applicable |
+
+Options are forwarded to NLopt, except that supplied floating-point stopping options must be finite. When free coordinates exist, at least one stopping criterion must be explicitly enabled (a positive evaluation/time limit, objective threshold, or tolerance). An objective threshold of zero alone does not enable a stopping criterion in Invergent. The subsidiary optimizer, when specified, receives the same stopping configuration.
+
+NLopt runs only with `Backend::CPU`, including in CUDA-enabled builds. Ceres-specific iteration and convergence tolerances must remain unset, and `linear_solver` must remain its default value (`DenseQR`), which is not used by NLopt. `num_threads` controls Ceres objective evaluation, not NLopt's optimization algorithm. `target_tolerances` retain their original observation acceptance semantics.
+
+Only free coordinates are passed to NLopt. Returned parameters retain all registered blocks and fixed coordinates. If all coordinates are fixed, the objective and constraints are evaluated without invoking NLopt, and its native termination code and evaluation count remain unset.
 
 ### CUDA Availability
 
@@ -397,9 +469,9 @@ Result solve(
 ```
 
 The structured interface solves a registered problem containing
-one or more models and parameter blocks.
+one or more models and parameter blocks. Nonlinear constraints can be registered through this interface.
 
-Both interfaces use the same numerical solver implementation.
+Both interfaces use the same numerical solver dispatch.
 
 Optimization operates on separate working parameter storage.
 The registered problem definition remains unchanged.
@@ -422,6 +494,12 @@ struct Result {
     std::string termination;
     std::string message;
     std::string evaluation_message;
+
+    std::optional<std::string> requested_nlopt_algorithm;
+    std::optional<int> nlopt_result_code;
+    std::optional<int> num_objective_evaluations;
+    std::optional<std::vector<double>> constraint_values;
+    std::optional<bool> constraints_met;
 
     std::optional<Backend> requested_backend;
     std::optional<LinearSolver> requested_linear_solver;
@@ -452,6 +530,7 @@ struct Result {
 | `predicted` | Final observation model outputs |
 | `residuals` | Unweighted observation residuals |
 | `final_cost` | Native objective including weights, loss functions, and regularization |
+| `constraint_values` | Final signed nonlinear constraint outputs in registration and output order |
 
 Parameter blocks and model outputs follow registration order.
 
@@ -459,8 +538,9 @@ Predictions and residuals are available only when final model
 evaluation completes successfully. Otherwise, both remain
 unset.
 
-The final cost is available when the native solver reports
-a finite, non-negative objective value.
+The final cost is available when the native optimizer reports or evaluates a finite, non-negative objective value. NLopt re-evaluates the objective at the returned parameters when its termination permits a candidate estimate.
+
+Nonlinear constraint values are available when all final constraint evaluations succeed. They remain separate from the observation results.
 
 For problems without weighting, robust loss, or regularization:
 $$
@@ -471,12 +551,13 @@ $$
 
 | Member | Meaning |
 | --- | --- |
-| `converged` | Native solver reports convergence |
-| `solution_usable` | Native solver considers the solution usable |
+| `converged` | Optimizer-specific convergence status |
+| `solution_usable` | Optimizer-specific usability status |
+| `constraints_met` | All registered nonlinear constraints satisfy their tolerances |
 | `target_met` | All specified target tolerances are satisfied |
-| `termination` | Native termination reason |
+| `termination` | Native termination reason or all-fixed status |
 | `message` | Native solver diagnostic |
-| `evaluation_message` | Final model evaluation diagnostic |
+| `evaluation_message` | Model, objective, or constraint evaluation diagnostic |
 
 `target_met` is unset when target acceptance is not requested
 or cannot be evaluated.
@@ -484,8 +565,9 @@ or cannot be evaluated.
 A usable solution may exist without convergence or target
 satisfaction.
 
-Solution usability reflects the native solver status and
-does not guarantee successful final model evaluation.
+For Ceres, convergence and usability reflect the native Ceres summary. For NLopt, `converged` is true only for `FTOL_REACHED` or `XTOL_REACHED`. An objective threshold or evaluation/time limit is not classified as convergence. A positive native status or `ROUNDOFF_LIMITED` may produce a usable solution if the returned parameters are finite, within bounds, and the final objective and nonlinear constraints are successfully evaluated and feasible. An all-fixed problem is usable when its objective and constraints meet these requirements; its termination is `NO_FREE_PARAMETERS` and no numerical convergence is reported.
+
+`constraints_met` is unset if no nonlinear constraints are registered or if final constraint evaluation is unavailable. A false value excludes the estimate from usable results. Usability does not guarantee successful final observation output evaluation.
 
 Parameter values returned with an unusable solution must not
 be treated as a verified estimate.
@@ -498,17 +580,20 @@ or global optimality.
 | Member | Meaning |
 | --- | --- |
 | `requested_backend` | Requested execution backend |
+| `requested_nlopt_algorithm` | Requested native NLopt algorithm name |
+| `nlopt_result_code` | Native NLopt termination code, when invoked |
+| `num_objective_evaluations` | Native NLopt objective evaluation count |
 | `requested_linear_solver` | Requested linear solver |
 | `linear_solver_used` | Native linear solver used when a linear solve was recorded |
 | `linear_algebra_library` | Native numerical library reported by Ceres |
 | `num_linear_solves` | Number of native linear solver calls |
 | `num_iterations` | Last recorded minimizer iteration number |
-| `total_solver_time` | Total native Ceres solve time |
+| `total_solver_time` | Native Ceres solve time or elapsed time of NLopt `optimize()` |
 | `linear_solver_time` | Time spent in the native linear solver |
 | `residual_evaluation_time` | Residual-only evaluation time |
 | `jacobian_evaluation_time` | Residual and Jacobian evaluation time |
 
-All timing values are expressed in seconds. Unavailable diagnostics remain unset.
+All timing values are expressed in seconds. Unavailable diagnostics remain unset. Ceres-specific linear solver selection, linear algebra library, linear solver count, iteration count, and separate residual/Jacobian timings are not reported for NLopt. NLopt's objective evaluation count is not an iteration count.
 
 Native solver timing does not include the complete Invergent solve operation. Backend diagnostics alone do not establish GPU kernel execution.
 
@@ -529,11 +614,15 @@ underlying parameter storage remain valid.
 | CUDA requested in a CPU-only build | `std::invalid_argument` |
 | CUDA runtime unavailable | `std::runtime_error` |
 | Invalid parameters | `std::invalid_argument` |
-| Invalid model registration | `std::invalid_argument` |
+| Invalid model or nonlinear constraint registration | `std::invalid_argument` |
+| NLopt with CUDA or incompatible Ceres-specific options | `std::invalid_argument` |
+| Unsupported NLopt algorithm configuration | Native invalid-argument diagnostic |
 | Invalid solver configuration | `std::invalid_argument` |
 | Problem without registered models | `std::invalid_argument` |
 | Invalid result block identifier | `std::out_of_range` |
-| Model exception | Original exception is propagated |
+| Model or constraint exception | Original exception is propagated |
+| NLopt objective or constraint evaluation failure | Forced stop with `evaluation_message` |
+| NLopt out of memory | `std::bad_alloc` |
 | Solver termination without convergence | Reported through `Result` |
 | Native solver failure | Reported through `Result` |
 | Unsuccessful final model evaluation | Reported through `evaluation_message` |
@@ -564,8 +653,6 @@ Result storage belongs to the returned result object.
 The following capabilities require additional public contracts
 before implementation:
 
-- Nonlinear constraints.
-- Complementary solver selection.
 - Parameter sensitivity and identifiability.
 - Parameter uncertainty estimation.
 

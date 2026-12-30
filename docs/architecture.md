@@ -29,13 +29,13 @@ Result
 ```
 
 Both direct and structured public interfaces use the same
-problem representation and solver implementation.
+problem representation and solver dispatch.
 
 ## Core Modules
 
 | Module | Responsibility |
 | --- | --- |
-| Problem | Parameter and model registration, problem validation |
+| Problem | Parameter, model, and nonlinear constraint registration, problem validation |
 | Parameters | Initial values, bounds, and fixed coordinates |
 | Model | Forward model and target observations |
 | Differentiation | Residual and Jacobian evaluation |
@@ -52,7 +52,7 @@ not necessarily require a separate file or class.
 | --- | --- |
 | `include/invergent/backend.hpp` | Execution backend types and CUDA capability queries |
 | `include/invergent/invergent.hpp` | Public entry point |
-| `include/invergent/problem.hpp` | Problem definition, parameters, model registration, and differentiation adapters |
+| `include/invergent/problem.hpp` | Problem definition, parameters, model and constraint registration, and differentiation adapters |
 | `include/invergent/solver.hpp` | Solver configuration and public solve interfaces |
 | `include/invergent/result.hpp` | Result representation and parameter block access |
 | `src/problem.cpp` | Problem validation |
@@ -63,13 +63,13 @@ responsibilities justify independent implementations.
 
 ## Problem Representation
 
-A problem consists of parameter blocks, observation model blocks, and regularization blocks.
+A problem consists of parameter blocks, observation model blocks, regularization blocks, and nonlinear constraint blocks.
 
 Parameter blocks contain initial values and component-wise constraints.
 
 Observation and regularization blocks identify their dependent parameter blocks, target or reference values, model evaluators, weights, and loss configurations.
 
-Both block types use the same differentiation implementation and native residual block construction.
+Nonlinear constraint blocks identify their parameter dependencies, constraint functions, equality or inequality type, and component-wise tolerances. They share the model differentiation implementation but remain separate from the objective.
 
 Parameter dependencies are preserved to retain the underlying sparsity structure.
 
@@ -82,8 +82,11 @@ Direct problems use the same representation.
 ```mermaid
 flowchart TD
     A[Problem] --> B[Validate and build native problem]
-    B --> C[Validate options and solve]
-    C --> D{Usable solution?}
+    B --> C{Optimizer selection}
+    C --> G[Ceres least-squares solve]
+    C --> H[NLopt scalar objective and constraints]
+    G --> D{Usable solution?}
+    H --> D
     D -->|Yes| E[Evaluate final models]
     D -->|No| F[Return result]
     E --> F
@@ -107,8 +110,7 @@ Invergent converts forward model outputs into residuals and
 maps its problem representation to native Ceres parameter
 and residual blocks.
 
-The initial implementation uses Ceres directly. A general
-backend abstraction is not required at this stage.
+Ceres remains the default optimizer and also provides objective and derivative evaluation for NLopt. No general backend abstraction is used.
 
 ### Eigen
 
@@ -120,15 +122,13 @@ and parameter analysis when required.
 
 ### NLopt
 
-NLopt is a planned complementary optimization backend for
-derivative-free methods, global search, and nonlinear
-constraints.
+NLopt is a complementary CPU optimizer for derivative-free and gradient-based methods, global search, and nonlinear constraints. Selection is explicit through `SolverOptions::nlopt` using native `nlopt::algorithm` values.
 
-Its integration must preserve the inverse problem formulation
-and the public result semantics.
+The Ceres problem evaluates the same weighted and robustified objective, including regularization, through `Problem::Evaluate()`. NLopt receives the scalar cost and, when requested, its gradient. Only free parameter coordinates are passed to NLopt; parameter blocks, fixed coordinates, and result ordering remain intact.
 
-Backend-specific requirements must remain explicit. Unsupported
-operations must not be silently replaced by another method.
+Nonlinear constraints use the existing native cost-function adapters without weighting or robust loss. Requested ambient Jacobians are mapped to NLopt's dense row-major constraint Jacobian. Constraint evaluation is separate from the objective and final observation results.
+
+Algorithm-specific bounds and constraint requirements are enforced by NLopt. Unsupported operations are not silently replaced by another method.
 
 ## Differentiation
 
@@ -149,11 +149,11 @@ meaning of the forward model.
 
 CPU execution is the default. CUDA acceleration is optional and must be explicitly requested.
 
-Both execution backends use the same problem representation and Ceres solver implementation. Model evaluation and differentiation remain on the CPU.
+CPU and CUDA Ceres execution use the same problem representation and solver implementation. NLopt uses CPU execution exclusively, including in CUDA-enabled builds. Model evaluation and differentiation remain on the CPU.
 
 The CPU backend uses Eigen. The CUDA backend uses CUDA for dense QR and cuDSS for sparse normal Cholesky.
 
-Execution backend and linear solver selection are independent configuration choices.
+For Ceres, execution backend and linear solver selection are independent configuration choices. NLopt does not use the Ceres linear solver selection.
 
 CUDA integration is specified in [cuda.md](cuda.md).
 
@@ -174,7 +174,7 @@ parameter identifiability are separate numerical concepts.
 Parameter sensitivity and uncertainty analysis are planned
 extensions of the diagnostics responsibilities.
 
-Execution diagnostics include the requested backend, native linear solver, linear algebra library, iteration count, and solver timing statistics. Unavailable diagnostics remain unset.
+Ceres execution diagnostics include the requested backend, native linear solver, linear algebra library, iteration count, and timing statistics. NLopt diagnostics include the requested algorithm, native termination code, objective evaluation count, optimization duration, and nonlinear constraint results. Unavailable diagnostics remain unset.
 
 ## Python Integration
 
@@ -230,6 +230,4 @@ Invergent.
 - Keep Python bindings independent of numerical implementation.
 - Keep testing and benchmarking outside the production library.
 
-The initial public headers contain Ceres-based differentiation
-templates. This is an intentional dependency of the current
-implementation, not a claim of complete backend independence.
+The public headers contain Ceres-based differentiation templates and the native NLopt algorithm type. These are intentional dependencies of the current implementation, not a claim of complete backend independence.

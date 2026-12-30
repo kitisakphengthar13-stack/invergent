@@ -18,7 +18,7 @@ Dependencies are managed through vcpkg manifest mode.
 | --- | --- |
 | Eigen | Numerical linear algebra. |
 | Ceres Solver (2.3) | Nonlinear least-squares optimization. |
-| NLopt | Planned complementary optimization methods. |
+| NLopt | Complementary CPU optimization methods and nonlinear constraints. |
 | CUDA Toolkit | Optional GPU acceleration. |
 | cuDSS (1.0.0) | Optional CUDA sparse direct linear solving. |
 | pybind11 | Python bindings. |
@@ -102,6 +102,8 @@ executing CUDA-enabled binaries.
 | `Invergent::invergent` | Public CMake alias. |
 | `dependency_tests` | External dependency verification. |
 | `invergent_tests` | Invergent core verification. |
+
+The `invergent` target links `Ceres::ceres` and `NLopt::nlopt` publicly. Both are required in CPU and CUDA builds because the public C++ API exposes their types or templates. NLopt itself runs on the CPU.
 
 The library can be consumed as a CMake subproject when the parent
 project provides the required dependencies. With vcpkg manifest mode,

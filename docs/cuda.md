@@ -13,8 +13,10 @@ CPU execution remains the default and reference implementation.
 CPU and CUDA execution share the same problem definition, differentiation,
 optimization workflow, and result representation.
 
-The initial CUDA implementation accelerates the linear solver through
+CUDA accelerates the linear solver through
 Ceres Solver. Model evaluation and Jacobian computation remain on the CPU.
+
+NLopt optimization is CPU-only, even in a CUDA-enabled build. Selecting both NLopt and `Backend::CUDA` raises `std::invalid_argument`; nonlinear equality and inequality constraints currently require NLopt.
 
 Data transfers required by the linear solver are managed by Ceres.
 
@@ -40,6 +42,7 @@ of the original problem.
 - Unsupported configurations must report an error.
 - Silent fallback from CUDA to CPU is not permitted.
 - Backend selection must not change the mathematical problem.
+- NLopt and nonlinear constraints cannot be executed through the CUDA backend.
 
 Enabling CUDA at build time does not automatically select CUDA at runtime.
 
