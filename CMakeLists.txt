@@ -57,6 +57,16 @@ target_link_libraries(invergent PUBLIC
     Ceres::ceres
 )
 
+if(INVERGENT_ENABLE_CUDA)
+    target_compile_definitions(invergent PRIVATE
+        INVERGENT_ENABLE_CUDA
+    )
+
+    target_link_libraries(invergent PRIVATE
+        CUDA::cudart
+    )
+endif()
+
 # Python bindings
 if(INVERGENT_BUILD_PYTHON)
     find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
@@ -100,7 +110,24 @@ if(INVERGENT_BUILD_TESTS)
         Invergent::invergent
     )
 
-    gtest_discover_tests(invergent_tests DISCOVERY_MODE PRE_TEST)
+    if(INVERGENT_ENABLE_CUDA)
+        target_compile_definitions(invergent_tests PRIVATE
+            INVERGENT_ENABLE_CUDA
+        )
+    endif()
+
+    gtest_discover_tests(invergent_tests
+        DISCOVERY_MODE PRE_TEST
+        TEST_FILTER "-Inversion.CudaBackendUnavailable"
+    )
+
+    # Run the unavailable-backend test with no visible CUDA devices.
+    gtest_discover_tests(invergent_tests
+        DISCOVERY_MODE PRE_TEST
+        TEST_FILTER "Inversion.CudaBackendUnavailable"
+        PROPERTIES
+            ENVIRONMENT "CUDA_VISIBLE_DEVICES=-1"
+    )
 endif()
 
 # Benchmarks

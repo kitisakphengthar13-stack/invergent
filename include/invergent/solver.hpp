@@ -11,6 +11,12 @@ namespace invergent {
         SparseNormalCholesky
     };
 
+    /** @brief Execution backend for numerical linear algebra. */
+    enum class Backend {
+        CPU,
+        CUDA
+    };
+
     /**
      * @brief Configuration of the numerical estimation process.
      *
@@ -29,6 +35,9 @@ namespace invergent {
         // Absolute acceptance tolerance for each model output.
         // Empty means that exact target acceptance is not requested.
         std::vector<double> target_tolerances;
+
+        // CUDA must be explicitly requested.
+        Backend backend = Backend::CPU;
     };
 
     /**

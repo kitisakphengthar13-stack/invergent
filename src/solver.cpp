@@ -1,11 +1,14 @@
 #include <invergent/solver.hpp>
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
-
 #include <ceres/ceres.h>
+#include <string>
+
+#ifdef INVERGENT_ENABLE_CUDA
+#include <cuda_runtime_api.h>
+#endif
 
 namespace invergent {
 
@@ -156,11 +159,32 @@ namespace invergent {
 
         ceres::Solver::Options settings;
 
+        switch (options.backend) {
+        case Backend::CPU:
+            break;
+
+        case Backend::CUDA:
+        #ifndef INVERGENT_ENABLE_CUDA
+            throw std::invalid_argument(
+                "Invergent was built without CUDA support."
+            );
+        #endif
+            break;
+
+        default:
+            throw std::invalid_argument("Invalid execution backend.");
+        }
+
+        const bool use_cuda = options.backend == Backend::CUDA;
+
+        // Select the native solver and its linear algebra implementation.
         switch (options.linear_solver) {
         case LinearSolver::DenseQR:
             settings.linear_solver_type = ceres::DENSE_QR;
+
             settings.dense_linear_algebra_library_type =
-                ceres::EIGEN;
+                use_cuda ? ceres::CUDA : ceres::EIGEN;
+
             break;
 
         case LinearSolver::SparseNormalCholesky:
@@ -168,8 +192,12 @@ namespace invergent {
                 ceres::SPARSE_NORMAL_CHOLESKY;
 
             settings.sparse_linear_algebra_library_type =
-                ceres::EIGEN_SPARSE;
+                use_cuda ? ceres::CUDA_SPARSE : ceres::EIGEN_SPARSE;
+
             break;
+
+        default:
+            throw std::invalid_argument("Invalid linear solver.");
         }
 
         if (options.max_iterations) {
@@ -199,6 +227,30 @@ namespace invergent {
         }
 
         ceres::Solver::Summary summary;
+
+        #ifdef INVERGENT_ENABLE_CUDA
+        // Check runtime availability before Ceres initializes CUDA.
+        if (use_cuda) {
+            int device_count = 0;
+
+            const cudaError_t status =
+                cudaGetDeviceCount(&device_count);
+
+            if (status != cudaSuccess) {
+                throw std::runtime_error(
+                    std::string("cudaGetDeviceCount: ") +
+                    cudaGetErrorName(status) + ": " +
+                    cudaGetErrorString(status)
+                );
+            }
+
+            if (device_count == 0) {
+                throw std::runtime_error(
+                    "No CUDA-capable device is available."
+                );
+            }
+        }
+        #endif
 
         // This is the only native solver invocation used by both public APIs.
         ceres::Solve(settings, &native, &summary);

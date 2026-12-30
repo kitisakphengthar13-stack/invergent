@@ -793,3 +793,182 @@ TEST(Inversion, FinalEvaluationPreservesException) {
         std::logic_error
     );
 }
+
+TEST(Inversion, CudaBackendUnavailable) {
+    auto model = [](auto p, auto y) {
+        y[0] = p[0];
+        return true;
+        };
+
+    const invergent::LinearSolver solvers[] = {
+        invergent::LinearSolver::DenseQR,
+        invergent::LinearSolver::SparseNormalCholesky
+    };
+
+    for (const auto solver : solvers) {
+        SCOPED_TRACE(static_cast<int>(solver));
+
+        invergent::SolverOptions options{
+            .linear_solver = solver,
+            .backend = invergent::Backend::CPU
+        };
+
+        // CPU execution must remain available without a CUDA device.
+        const auto cpu = invergent::solve(
+            model,
+            { 3.0 },
+            { .initial = { 0.0 } },
+            options
+        );
+
+        ASSERT_TRUE(cpu.solution_usable) << cpu.message;
+        EXPECT_NEAR(cpu.parameters[0], 3.0, 1e-6);
+
+        options.backend = invergent::Backend::CUDA;
+
+#ifdef INVERGENT_ENABLE_CUDA
+        EXPECT_THROW(
+            invergent::solve(
+                model,
+                { 3.0 },
+                { .initial = { 0.0 } },
+                options
+            ),
+            std::runtime_error
+        );
+#else
+        EXPECT_THROW(
+            invergent::solve(
+                model,
+                { 3.0 },
+                { .initial = { 0.0 } },
+                options
+            ),
+            std::invalid_argument
+        );
+#endif
+    }
+}
+
+#ifdef INVERGENT_ENABLE_CUDA
+
+TEST(Inversion, CudaDenseQR) {
+    auto model = [](auto p, auto y) {
+        y[0] = p[0] * p[0] + p[1] * p[1];
+        y[1] = p[0] - p[1];
+        return true;
+        };
+
+    const invergent::Parameters parameters{
+        .initial = { 1.0, 1.0 },
+        .lower = { 0.0, 0.0 }
+    };
+
+    invergent::SolverOptions options{
+        .linear_solver = invergent::LinearSolver::DenseQR,
+        .function_tolerance = 1e-12,
+        .parameter_tolerance = 1e-12,
+        .gradient_tolerance = 1e-12,
+        .target_tolerances = { 1e-6, 1e-6 }
+    };
+
+    const auto cpu = invergent::solve(
+        model, { 25.0, 1.0 }, parameters, options
+    );
+
+    options.backend = invergent::Backend::CUDA;
+
+    const auto gpu = invergent::solve(
+        model, { 25.0, 1.0 }, parameters, options
+    );
+
+    ASSERT_TRUE(cpu.solution_usable) << cpu.message;
+    ASSERT_TRUE(gpu.solution_usable) << gpu.message;
+
+    ASSERT_TRUE(gpu.target_met.has_value());
+    EXPECT_TRUE(*gpu.target_met);
+
+    EXPECT_NEAR(gpu.parameters[0], 4.0, 1e-6);
+    EXPECT_NEAR(gpu.parameters[1], 3.0, 1e-6);
+
+    EXPECT_NEAR(gpu.parameters[0], cpu.parameters[0], 1e-6);
+    EXPECT_NEAR(gpu.parameters[1], cpu.parameters[1], 1e-6);
+
+    ASSERT_TRUE(cpu.final_cost.has_value());
+    ASSERT_TRUE(gpu.final_cost.has_value());
+
+    EXPECT_NEAR(*gpu.final_cost, *cpu.final_cost, 1e-10);
+}
+
+TEST(Inversion, CudaSparseNormalCholesky) {
+    invergent::Problem problem;
+
+    const auto a = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    const auto b = problem.add_parameters({
+        .initial = { 2.0 }
+        });
+
+    problem.add_model(
+        { a, b },
+        { 5.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0] + p[1][0];
+            return true;
+        }
+    );
+
+    problem.add_model(
+        { b },
+        { 3.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+            return true;
+        }
+    );
+
+    invergent::SolverOptions options{
+        .linear_solver =
+            invergent::LinearSolver::SparseNormalCholesky,
+        .function_tolerance = 1e-12,
+        .parameter_tolerance = 1e-12,
+        .gradient_tolerance = 1e-12,
+        .target_tolerances = { 1e-6, 1e-6 }
+    };
+
+    const auto cpu = invergent::solve(problem, options);
+
+    options.backend = invergent::Backend::CUDA;
+
+    const auto gpu = invergent::solve(problem, options);
+
+    ASSERT_TRUE(cpu.solution_usable) << cpu.message;
+    ASSERT_TRUE(gpu.solution_usable) << gpu.message;
+
+    ASSERT_TRUE(gpu.target_met.has_value());
+    EXPECT_TRUE(*gpu.target_met);
+
+    EXPECT_NEAR(gpu.parameter_block(a)[0], 2.0, 1e-6);
+    EXPECT_NEAR(gpu.parameter_block(b)[0], 3.0, 1e-6);
+
+    EXPECT_NEAR(
+        gpu.parameter_block(a)[0],
+        cpu.parameter_block(a)[0],
+        1e-6
+    );
+
+    EXPECT_NEAR(
+        gpu.parameter_block(b)[0],
+        cpu.parameter_block(b)[0],
+        1e-6
+    );
+
+    ASSERT_TRUE(cpu.final_cost.has_value());
+    ASSERT_TRUE(gpu.final_cost.has_value());
+
+    EXPECT_NEAR(*gpu.final_cost, *cpu.final_cost, 1e-10);
+}
+
+#endif
