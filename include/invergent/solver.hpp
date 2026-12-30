@@ -3,13 +3,43 @@
 #include <invergent/problem.hpp>
 #include <invergent/result.hpp>
 #include <invergent/backend.hpp>
+#include <nlopt.hpp>
 
 namespace invergent {
 
     /**
+     * @brief Native NLopt optimization configuration.
+     *
+     * The algorithm must be explicitly selected.
+     * Unspecified stopping criteria retain their native defaults.
+     */
+    struct NloptOptions {
+        explicit NloptOptions(nlopt::algorithm method)
+            : algorithm(method) {
+        }
+
+        nlopt::algorithm algorithm;
+
+        std::optional<int> max_evaluations;
+        std::optional<double> max_time;
+
+        std::optional<double> stop_value;
+
+        std::optional<double> ftol_rel;
+        std::optional<double> ftol_abs;
+
+        std::optional<double> xtol_rel;
+        std::optional<double> xtol_abs;
+
+        std::optional<unsigned> population;
+
+        std::optional<nlopt::algorithm> local_algorithm;
+    };
+
+    /**
      * @brief Configuration of the numerical estimation process.
      *
-     * Unspecified options retain their native Ceres defaults.
+     * Ceres remains the default optimizer when nlopt is unset.
      */
     struct SolverOptions {
         LinearSolver linear_solver = LinearSolver::DenseQR;
@@ -21,12 +51,12 @@ namespace invergent {
         std::optional<double> parameter_tolerance;
         std::optional<double> gradient_tolerance;
 
-        // Absolute acceptance tolerance for each model output.
-        // Empty means that exact target acceptance is not requested.
         std::vector<double> target_tolerances;
 
-        // CUDA must be explicitly requested.
         Backend backend = Backend::CPU;
+
+        // Selects complementary NLopt optimization when specified.
+        std::optional<NloptOptions> nlopt;
     };
 
     /**

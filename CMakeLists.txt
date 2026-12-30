@@ -55,6 +55,7 @@ target_compile_features(invergent PUBLIC cxx_std_20)
 
 target_link_libraries(invergent PUBLIC
     Ceres::ceres
+    NLopt::nlopt
 )
 
 if(INVERGENT_ENABLE_CUDA)

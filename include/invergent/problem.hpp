@@ -13,8 +13,9 @@
 #include <vector>
 #include <algorithm>
 #include <limits>
-#include <ceres/dynamic_cost_function.h>
+#include <stdexcept>
 
+#include <ceres/dynamic_cost_function.h>
 #include <ceres/dynamic_autodiff_cost_function.h>
 #include <ceres/dynamic_numeric_diff_cost_function.h>
 
@@ -317,6 +318,46 @@ namespace invergent {
             );
         }
 
+        /**
+         * @brief Registers a nonlinear equality constraint.
+         *
+         * The model produces constraint values h(x) = 0.
+         * Each tolerance corresponds to one output component.
+         */
+        template<Diff Method = Diff::Automatic, typename Model>
+        void add_equality_constraint(
+            std::vector<ParameterId> parameters,
+            std::vector<double> tolerances,
+            Model&& model
+        ) {
+            add_constraint<Method>(
+                std::move(parameters),
+                std::move(tolerances),
+                std::forward<Model>(model),
+                true
+            );
+        }
+
+        /**
+         * @brief Registers a nonlinear inequality constraint.
+         *
+         * The model produces constraint values g(x) <= 0.
+         * Each tolerance corresponds to one output component.
+         */
+        template<Diff Method = Diff::Automatic, typename Model>
+        void add_inequality_constraint(
+            std::vector<ParameterId> parameters,
+            std::vector<double> tolerances,
+            Model&& model
+        ) {
+            add_constraint<Method>(
+                std::move(parameters),
+                std::move(tolerances),
+                std::forward<Model>(model),
+                false
+            );
+        }
+
     private:
         struct ModelBlock {
             std::vector<ParameterId> parameters;
@@ -341,9 +382,16 @@ namespace invergent {
             > predict;
         };
 
+        struct ConstraintBlock {
+            ModelBlock model;
+            std::vector<double> tolerances;
+            bool equality;
+        };
+
         std::vector<Parameters> parameters_;
         std::vector<ModelBlock> models_;
         std::vector<ModelBlock> regularizers_;
+        std::vector<ConstraintBlock> constraints_;
 
         void validate_model(
             const std::vector<ParameterId>& parameters,
@@ -351,7 +399,7 @@ namespace invergent {
             const ModelOptions& options
         ) const;
 
-        // Both observation and regularization blocks use the same
+        // Models, regularizers, and constraints share the same
         // differentiation and residual evaluation implementation.
         template<Diff Method, typename Model>
         ModelBlock make_block(
@@ -446,6 +494,37 @@ namespace invergent {
                 };
 
             return block;
+        }
+
+        template<Diff Method, typename Model>
+        void add_constraint(
+            std::vector<ParameterId> parameters,
+            std::vector<double> tolerances,
+            Model&& model,
+            bool equality
+        ) {
+            for (const double tolerance : tolerances) {
+                if (!std::isfinite(tolerance) || tolerance < 0.0) {
+                    throw std::invalid_argument(
+                        "Constraint tolerances must be finite and non-negative."
+                    );
+                }
+            }
+
+            std::vector<double> target(tolerances.size(), 0.0);
+
+            auto block = make_block<Method>(
+                std::move(parameters),
+                std::move(target),
+                std::forward<Model>(model),
+                {}
+            );
+
+            constraints_.push_back({
+                std::move(block),
+                std::move(tolerances),
+                equality
+                });
         }
 
         friend Result solve(

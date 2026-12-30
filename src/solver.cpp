@@ -7,12 +7,550 @@
 #include <ceres/ceres.h>
 #include <string>
 #include <memory>
+#include <chrono>
+#include <new>
 
 #ifdef INVERGENT_ENABLE_CUDA
 #include <cuda_runtime_api.h>
 #endif
 
 namespace invergent {
+    namespace {
+
+        using CoordinateMap =
+            std::vector<std::pair<std::size_t, std::size_t>>;
+
+        bool finite_values(std::span<const double> values) {
+            return std::all_of(
+                values.begin(),
+                values.end(),
+                [](double value) {
+                    return std::isfinite(value);
+                }
+            );
+        }
+
+        void validate_algorithm(nlopt::algorithm algorithm) {
+            const auto value = static_cast<int>(algorithm);
+
+            if (value < 0 || value >= NLOPT_NUM_ALGORITHMS) {
+                throw std::invalid_argument("Invalid NLopt algorithm.");
+            }
+        }
+
+        void configure_stopping(
+            nlopt::opt& optimizer,
+            const NloptOptions& options
+        ) {
+            if (options.max_evaluations) {
+                optimizer.set_maxeval(*options.max_evaluations);
+            }
+
+            if (options.max_time) {
+                optimizer.set_maxtime(*options.max_time);
+            }
+
+            if (options.stop_value) {
+                optimizer.set_stopval(*options.stop_value);
+            }
+
+            if (options.ftol_rel) {
+                optimizer.set_ftol_rel(*options.ftol_rel);
+            }
+
+            if (options.ftol_abs) {
+                optimizer.set_ftol_abs(*options.ftol_abs);
+            }
+
+            if (options.xtol_rel) {
+                optimizer.set_xtol_rel(*options.xtol_rel);
+            }
+
+            if (options.xtol_abs) {
+                optimizer.set_xtol_abs(*options.xtol_abs);
+            }
+        }
+
+        struct NloptContext {
+            ceres::Problem& native;
+            detail::EvaluationFailure& failure;
+
+            ceres::Problem::EvaluateOptions evaluation;
+
+            // Each pointer refers to one variable coordinate in working storage.
+            std::vector<double*> values;
+
+            nlopt::opt* optimizer = nullptr;
+            std::string error;
+
+            void set_parameters(const double* x) const {
+                for (std::size_t i = 0; i < values.size(); ++i) {
+                    *values[i] = x[i];
+                }
+            }
+
+            bool evaluate(double& cost, double* gradient) {
+                std::vector<double> derivatives;
+
+                if (!native.Evaluate(
+                    evaluation,
+                    &cost,
+                    nullptr,
+                    gradient ? &derivatives : nullptr,
+                    nullptr
+                )) {
+                    return false;
+                }
+
+                if (!std::isfinite(cost) || cost < 0.0) {
+                    return false;
+                }
+
+                if (gradient != nullptr) {
+                    if (derivatives.size() != values.size()) {
+                        throw std::logic_error(
+                            "Unexpected Ceres objective gradient dimensions."
+                        );
+                    }
+
+                    if (!finite_values(derivatives)) {
+                        return false;
+                    }
+
+                    std::copy(
+                        derivatives.begin(),
+                        derivatives.end(),
+                        gradient
+                    );
+                }
+
+                return true;
+            }
+
+            void stop(const char* message) {
+                if (error.empty()) {
+                    error = message;
+                }
+
+                optimizer->force_stop();
+            }
+
+            static double callback(
+                unsigned,
+                const double* x,
+                double* gradient,
+                void* data
+            ) {
+                auto& context = *static_cast<NloptContext*>(data);
+
+                try {
+                    context.set_parameters(x);
+
+                    double cost;
+
+                    if (context.evaluate(cost, gradient)) {
+                        return cost;
+                    }
+
+                    context.stop("Objective evaluation failed.");
+                }
+                catch (...) {
+                    context.failure.capture();
+                    context.optimizer->force_stop();
+                }
+
+                // Invalid callback result accompanying an explicit forced stop.
+                return std::numeric_limits<double>::infinity();
+            }
+        };
+
+        struct NloptConstraint {
+            NloptContext* context;
+
+            std::unique_ptr<ceres::DynamicCostFunction> cost;
+
+            std::vector<const double*> parameters;
+            std::vector<CoordinateMap> columns;
+
+            std::vector<double> tolerances;
+            bool equality;
+
+            bool evaluate(
+                double* output,
+                double* gradient,
+                std::size_t variable_count
+            ) const {
+                const auto rows = tolerances.size();
+
+                const double invalid =
+                    std::numeric_limits<double>::quiet_NaN();
+
+                std::fill_n(output, rows, invalid);
+
+                if (gradient == nullptr) {
+                    return cost->Evaluate(
+                        parameters.data(),
+                        output,
+                        nullptr
+                    ) && finite_values(
+                        std::span<const double>(output, rows)
+                    );
+                }
+
+                const auto& sizes = cost->parameter_block_sizes();
+
+                std::vector<std::vector<double>> storage(parameters.size());
+                std::vector<double*> jacobians(parameters.size(), nullptr);
+
+                for (std::size_t i = 0; i < parameters.size(); ++i) {
+                    if (columns[i].empty()) {
+                        continue;
+                    }
+
+                    storage[i].resize(
+                        rows * static_cast<std::size_t>(sizes[i]),
+                        invalid
+                    );
+
+                    jacobians[i] = storage[i].data();
+                }
+
+                if (!cost->Evaluate(
+                    parameters.data(),
+                    output,
+                    jacobians.data()
+                )) {
+                    return false;
+                }
+
+                if (!finite_values(
+                    std::span<const double>(output, rows)
+                )) {
+                    return false;
+                }
+
+                // NLopt expects one dense row-major Jacobian.
+                // Coordinates unrelated to this constraint have zero derivative.
+                std::fill_n(
+                    gradient,
+                    rows * variable_count,
+                    0.0
+                );
+
+                for (std::size_t i = 0; i < storage.size(); ++i) {
+                    if (columns[i].empty()) {
+                        continue;
+                    }
+
+                    if (!finite_values(storage[i])) {
+                        return false;
+                    }
+
+                    const auto size =
+                        static_cast<std::size_t>(sizes[i]);
+
+                    for (std::size_t row = 0; row < rows; ++row) {
+                        for (const auto& [local, global] : columns[i]) {
+                            gradient[row * variable_count + global] =
+                                storage[i][row * size + local];
+                        }
+                    }
+                }
+
+                return true;
+            }
+
+            static void callback(
+                unsigned m,
+                double* output,
+                unsigned n,
+                const double* x,
+                double* gradient,
+                void* data
+            ) {
+                auto& constraint =
+                    *static_cast<NloptConstraint*>(data);
+
+                auto& context = *constraint.context;
+
+                try {
+                    context.set_parameters(x);
+
+                    if (constraint.evaluate(output, gradient, n)) {
+                        return;
+                    }
+
+                    context.stop("Nonlinear constraint evaluation failed.");
+                }
+                catch (...) {
+                    context.failure.capture();
+                    context.optimizer->force_stop();
+                }
+
+                std::fill_n(
+                    output,
+                    m,
+                    std::numeric_limits<double>::infinity()
+                );
+            }
+        };
+
+        Result run_nlopt(
+            NloptContext& context,
+            std::vector<NloptConstraint>& constraints,
+            const std::vector<double>& lower,
+            const std::vector<double>& upper,
+            const NloptOptions& options
+        ) {
+            validate_algorithm(options.algorithm);
+
+            if (options.local_algorithm) {
+                validate_algorithm(*options.local_algorithm);
+            }
+
+            for (const auto& value : {
+                options.max_time,
+                options.stop_value,
+                options.ftol_rel,
+                options.ftol_abs,
+                options.xtol_rel,
+                options.xtol_abs
+                }) {
+                if (value && !std::isfinite(*value)) {
+                    throw std::invalid_argument(
+                        "NLopt stopping options must be finite."
+                    );
+                }
+            }
+
+            Result result;
+
+            result.requested_backend = Backend::CPU;
+
+            result.requested_nlopt_algorithm =
+                nlopt_algorithm_to_string(
+                    static_cast<nlopt_algorithm>(options.algorithm)
+                );
+
+            std::vector<double> x;
+            x.reserve(context.values.size());
+
+            for (const auto value : context.values) {
+                x.push_back(*value);
+            }
+
+            if (x.empty()) {
+                // There is no optimization to perform, but the objective
+                // and nonlinear constraints still require evaluation.
+                result.termination = "NO_FREE_PARAMETERS";
+                result.message = "All parameter coordinates are fixed.";
+            }
+            else {
+                const bool has_stopping =
+                    options.max_evaluations.value_or(0) > 0 ||
+                    options.max_time.value_or(0.0) > 0.0 ||
+                    options.stop_value.value_or(0.0) > 0.0 ||
+                    options.ftol_rel.value_or(0.0) > 0.0 ||
+                    options.ftol_abs.value_or(0.0) > 0.0 ||
+                    options.xtol_rel.value_or(0.0) > 0.0 ||
+                    options.xtol_abs.value_or(0.0) > 0.0;
+
+                if (!has_stopping) {
+                    throw std::invalid_argument(
+                        "NLopt requires an explicitly enabled stopping criterion."
+                    );
+                }
+
+                const auto size = static_cast<unsigned>(x.size());
+
+                nlopt::opt optimizer(options.algorithm, size);
+
+                context.optimizer = &optimizer;
+
+                optimizer.set_lower_bounds(lower);
+                optimizer.set_upper_bounds(upper);
+
+                configure_stopping(optimizer, options);
+
+                if (options.population) {
+                    optimizer.set_population(*options.population);
+                }
+
+                if (options.local_algorithm) {
+                    nlopt::opt local(*options.local_algorithm, size);
+
+                    configure_stopping(local, options);
+
+                    optimizer.set_local_optimizer(local);
+                }
+
+                optimizer.set_min_objective(
+                    &NloptContext::callback,
+                    &context
+                );
+
+                for (auto& constraint : constraints) {
+                    if (constraint.equality) {
+                        optimizer.add_equality_mconstraint(
+                            &NloptConstraint::callback,
+                            &constraint,
+                            constraint.tolerances
+                        );
+                    }
+                    else {
+                        optimizer.add_inequality_mconstraint(
+                            &NloptConstraint::callback,
+                            &constraint,
+                            constraint.tolerances
+                        );
+                    }
+                }
+
+                // Retrieve native result codes without translating numerical
+                // termination into generic C++ exceptions.
+                optimizer.set_exceptions_enabled(false);
+
+                double minimum =
+                    std::numeric_limits<double>::quiet_NaN();
+
+                const auto start = std::chrono::steady_clock::now();
+
+                const auto status = optimizer.optimize(x, minimum);
+
+                const auto end = std::chrono::steady_clock::now();
+
+                context.optimizer = nullptr;
+
+                if (context.failure.exception) {
+                    std::rethrow_exception(context.failure.exception);
+                }
+
+                result.total_solver_time =
+                    std::chrono::duration<double>(end - start).count();
+
+                result.nlopt_result_code =
+                    static_cast<int>(status);
+
+                result.num_objective_evaluations =
+                    optimizer.get_numevals();
+
+                result.termination = nlopt_result_to_string(
+                    static_cast<nlopt_result>(status)
+                );
+
+                const char* native_message = optimizer.get_errmsg();
+
+                result.message = native_message && *native_message
+                    ? native_message
+                    : result.termination;
+
+                if (status == nlopt::OUT_OF_MEMORY) {
+                    throw std::bad_alloc();
+                }
+
+                if (status == nlopt::INVALID_ARGS) {
+                    throw std::invalid_argument(result.message);
+                }
+
+                result.converged =
+                    status == nlopt::FTOL_REACHED ||
+                    status == nlopt::XTOL_REACHED;
+
+                context.set_parameters(x.data());
+
+                if (!context.error.empty()) {
+                    result.evaluation_message = context.error;
+
+                    return result;
+                }
+
+                // Roundoff-limited termination may retain a usable estimate.
+                if (status <= 0 && status != nlopt::ROUNDOFF_LIMITED) {
+                    return result;
+                }
+
+                if (std::isfinite(minimum) && minimum >= 0.0) {
+                    result.final_cost = minimum;
+                }
+
+                for (std::size_t i = 0; i < x.size(); ++i) {
+                    if (!std::isfinite(x[i]) ||
+                        !(lower[i] <= x[i] && x[i] <= upper[i])) {
+                        result.evaluation_message =
+                            "NLopt returned invalid parameter values.";
+
+                        return result;
+                    }
+                }
+            }
+
+            // Evaluate the actual returned estimate rather than the last
+            // candidate visited by the optimizer.
+            double final_cost;
+
+            if (!context.evaluate(final_cost, nullptr)) {
+                if (context.failure.exception) {
+                    std::rethrow_exception(context.failure.exception);
+                }
+
+                result.evaluation_message =
+                    "Final objective evaluation failed.";
+
+                return result;
+            }
+
+            result.final_cost = final_cost;
+
+            if (!constraints.empty()) {
+                std::vector<double> values;
+                bool satisfied = true;
+
+                for (const auto& constraint : constraints) {
+                    const auto offset = values.size();
+                    values.resize(offset + constraint.tolerances.size());
+
+                    auto output = std::span<double>(values).subspan(offset);
+
+                    if (!constraint.evaluate(
+                        output.data(),
+                        nullptr,
+                        context.values.size()
+                    )) {
+                        if (context.failure.exception) {
+                            std::rethrow_exception(context.failure.exception);
+                        }
+
+                        result.evaluation_message =
+                            "Final nonlinear constraint evaluation failed.";
+
+                        return result;
+                    }
+
+                    for (std::size_t i = 0; i < output.size(); ++i) {
+                        const double violation = constraint.equality
+                            ? std::abs(output[i])
+                            : output[i];
+
+                        if (violation > constraint.tolerances[i]) {
+                            satisfied = false;
+                        }
+                    }
+                }
+
+                result.constraint_values = std::move(values);
+                result.constraints_met = satisfied;
+
+                if (!satisfied) {
+                    return result;
+                }
+            }
+
+            result.solution_usable = true;
+
+            return result;
+        }
+
+    } // namespace
 
     CudaStatus cuda_status() {
         CudaStatus result;
@@ -57,6 +595,69 @@ namespace invergent {
                 "The inverse problem contains no model blocks."
             );
         }
+        if (!options.nlopt && !problem.constraints_.empty()) {
+            throw std::invalid_argument(
+                "Nonlinear constraints require an NLopt algorithm."
+            );
+        }
+
+        if (options.nlopt) {
+            if (options.backend != Backend::CPU) {
+                throw std::invalid_argument(
+                    "NLopt optimization supports the CPU backend only."
+                );
+            }
+
+            if (options.linear_solver != LinearSolver::DenseQR ||
+                options.max_iterations ||
+                options.function_tolerance ||
+                options.parameter_tolerance ||
+                options.gradient_tolerance) {
+                throw std::invalid_argument(
+                    "Ceres-specific solver options cannot be used with NLopt."
+                );
+            }
+
+            if (options.num_threads && *options.num_threads <= 0) {
+                throw std::invalid_argument(
+                    "Evaluation thread count must be positive."
+                );
+            }
+
+            // Ceres evaluation uses int for aggregate parameter and
+            // residual dimensions, not only individual block dimensions.
+            constexpr auto max_size =
+                static_cast<std::size_t>(std::numeric_limits<int>::max());
+
+            std::size_t parameter_count = 0;
+
+            for (const auto& parameters : problem.parameters_) {
+                if (parameters.initial.size() > max_size - parameter_count) {
+                    throw std::invalid_argument(
+                        "Parameter dimensions exceed the Ceres evaluation limit."
+                    );
+                }
+
+                parameter_count += parameters.initial.size();
+            }
+
+            std::size_t residual_count = 0;
+
+            const auto count_residuals = [&](const auto& models) {
+                for (const auto& model : models) {
+                    if (model.target.size() > max_size - residual_count) {
+                        throw std::invalid_argument(
+                            "Residual dimensions exceed the Ceres evaluation limit."
+                        );
+                    }
+
+                    residual_count += model.target.size();
+                }
+                };
+
+            count_residuals(problem.models_);
+            count_residuals(problem.regularizers_);
+        }
 
         std::size_t target_count = 0;
 
@@ -91,6 +692,19 @@ namespace invergent {
 
         detail::EvaluationFailure failure;
         ceres::Problem native;
+
+        NloptContext nlopt_context{ native, failure };
+
+        std::vector<CoordinateMap> free_columns(
+            options.nlopt ? working.size() : 0
+        );
+
+        std::vector<double> nlopt_lower;
+        std::vector<double> nlopt_upper;
+
+        if (options.nlopt && options.num_threads) {
+            nlopt_context.evaluation.num_threads = *options.num_threads;
+        }
 
         // Register parameter blocks and their constraints.
         for (std::size_t id = 0; id < working.size(); ++id) {
@@ -149,6 +763,44 @@ namespace invergent {
                 std::unique(fixed.begin(), fixed.end()),
                 fixed.end()
             );
+
+            if (options.nlopt && fixed.size() != values.size()) {
+                nlopt_context.evaluation.parameter_blocks.push_back(
+                    values.data()
+                );
+
+                const double infinity =
+                    std::numeric_limits<double>::infinity();
+
+                for (std::size_t i = 0; i < values.size(); ++i) {
+                    if (std::binary_search(
+                        fixed.begin(),
+                        fixed.end(),
+                        static_cast<int>(i)
+                    )) {
+                        continue;
+                    }
+
+                    free_columns[id].emplace_back(
+                        i,
+                        nlopt_context.values.size()
+                    );
+
+                    nlopt_context.values.push_back(&values[i]);
+
+                    nlopt_lower.push_back(
+                        definition.lower.empty()
+                        ? -infinity
+                        : definition.lower[i]
+                    );
+
+                    nlopt_upper.push_back(
+                        definition.upper.empty()
+                        ? infinity
+                        : definition.upper[i]
+                    );
+                }
+            }
 
             if (fixed.size() == values.size()) {
                 native.SetParameterBlockConstant(values.data());
@@ -226,7 +878,56 @@ namespace invergent {
             register_block(regularizer);
         }
 
-        ceres::Solver::Options settings;
+        Result result;
+
+        if (options.nlopt) {
+            std::vector<NloptConstraint> constraints;
+
+            constraints.reserve(problem.constraints_.size());
+
+            for (const auto& block : problem.constraints_) {
+                const auto& model = block.model;
+
+                NloptConstraint constraint{
+                    &nlopt_context,
+                    model.create_cost(model.target, failure),
+                    {},
+                    {},
+                    block.tolerances,
+                    block.equality
+                };
+
+                for (const auto id : model.parameters) {
+                    constraint.cost->AddParameterBlock(
+                        static_cast<int>(working[id].size())
+                    );
+
+                    constraint.parameters.push_back(
+                        working[id].data()
+                    );
+
+                    constraint.columns.push_back(
+                        free_columns[id]
+                    );
+                }
+
+                constraint.cost->SetNumResiduals(
+                    static_cast<int>(model.target.size())
+                );
+
+                constraints.push_back(std::move(constraint));
+            }
+
+            result = run_nlopt(
+                nlopt_context,
+                constraints,
+                nlopt_lower,
+                nlopt_upper,
+                *options.nlopt
+            );
+        }
+        else {
+            ceres::Solver::Options settings;
 
         switch (options.backend) {
         case Backend::CPU:
@@ -314,8 +1015,6 @@ namespace invergent {
             std::rethrow_exception(failure.exception);
         }
 
-        Result result;
-
         result.converged =
             summary.termination_type == ceres::CONVERGENCE;
 
@@ -391,6 +1090,8 @@ namespace invergent {
             summary.final_cost >= 0.0) {
             result.final_cost = summary.final_cost;
         }
+
+        } // End Ceres execution.
 
         // Flatten parameters only for the returned result, not the solver.
         result.parameter_offsets.push_back(0);

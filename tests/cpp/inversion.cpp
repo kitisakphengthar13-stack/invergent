@@ -2000,3 +2000,895 @@ TEST(Inversion, IncompleteWeightedModelOutput) {
     EXPECT_FALSE(automatic.predicted.has_value());
     EXPECT_FALSE(numeric.predicted.has_value());
 }
+
+namespace {
+
+    invergent::SolverOptions nlopt_test_options(
+        nlopt::algorithm algorithm
+    ) {
+        invergent::SolverOptions options;
+
+        options.nlopt.emplace(algorithm);
+        options.nlopt->max_evaluations = 2000;
+        options.nlopt->xtol_rel = 1e-9;
+
+        return options;
+    }
+
+}
+
+TEST(Inversion, NloptDerivativeFree) {
+    using namespace invergent;
+
+    auto model = [](
+        std::span<const double> p,
+        std::span<double> y,
+        std::span<double> jacobian
+        ) {
+            if (!jacobian.empty()) {
+                throw std::logic_error("Unexpected Jacobian request.");
+            }
+
+            y[0] = p[0];
+
+            return true;
+        };
+
+    const auto result = solve<Diff::Analytical>(
+        model,
+        { 3.0 },
+        {
+            .initial = { 1.0 },
+            .lower = { 0.0 },
+            .upper = { 5.0 }
+        },
+        nlopt_test_options(nlopt::LN_BOBYQA)
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+
+    EXPECT_NEAR(result.parameters[0], 3.0, 1e-6);
+
+    EXPECT_TRUE(result.nlopt_result_code.has_value());
+    EXPECT_TRUE(result.num_objective_evaluations.has_value());
+
+    EXPECT_FALSE(result.requested_linear_solver.has_value());
+    EXPECT_FALSE(result.linear_solver_used.has_value());
+    EXPECT_FALSE(result.num_linear_solves.has_value());
+    EXPECT_FALSE(result.num_iterations.has_value());
+}
+
+TEST(Inversion, NloptNumericGradient) {
+    using namespace invergent;
+
+    auto model = [](std::span<const double> p, std::span<double> y) {
+        y[0] = p[0] * p[0];
+
+        return true;
+        };
+
+    const auto result = solve<Diff::Numeric>(
+        model,
+        { 9.0 },
+        {
+            .initial = { 2.0 },
+            .lower = { 0.0 },
+            .upper = { 5.0 }
+        },
+        nlopt_test_options(nlopt::LD_SLSQP)
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+
+    EXPECT_NEAR(result.parameters[0], 3.0, 1e-6);
+}
+
+TEST(Inversion, NloptMixedObjective) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 0.0 }
+        });
+
+    problem.add_model(
+        { id },
+        { 8.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+
+            return true;
+        },
+        {
+            .loss = RobustLoss{ Loss::Huber, 1.0 }
+        }
+    );
+
+    problem.add_model<Diff::Numeric>(
+        { id },
+        { 0.0 },
+        [](const double* const* p, std::span<double> y) {
+            y[0] = p[0][0];
+
+            return true;
+        },
+        {
+            .weights = { 2.0 }
+        }
+    );
+
+    problem.add_regularization<Diff::Analytical>(
+        { id },
+        { 0.0 },
+        [](
+            const double* const* p,
+            std::span<double> y,
+            std::span<const std::span<double>> jacobians
+            ) {
+                y[0] = p[0][0];
+
+                if (!jacobians.empty() && !jacobians[0].empty()) {
+                    jacobians[0][0] = 1.0;
+                }
+
+                return true;
+        }
+    );
+
+    const auto result = solve(
+        problem,
+        nlopt_test_options(nlopt::LD_SLSQP)
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+    ASSERT_TRUE(result.final_cost.has_value());
+    ASSERT_TRUE(result.predicted.has_value());
+    ASSERT_TRUE(result.residuals.has_value());
+
+    EXPECT_NEAR(result.parameters[0], 1.0 / 3.0, 1e-6);
+    EXPECT_NEAR(*result.final_cost, 22.0 / 3.0, 1e-8);
+
+    ASSERT_EQ(result.predicted->size(), 2);
+    ASSERT_EQ(result.residuals->size(), 2);
+
+    EXPECT_NEAR((*result.residuals)[0], 1.0 / 3.0 - 8.0, 1e-6);
+    EXPECT_NEAR((*result.residuals)[1], 1.0 / 3.0, 1e-6);
+}
+
+TEST(Inversion, NloptGlobalSearch) {
+    using namespace invergent;
+
+    auto options = nlopt_test_options(nlopt::GN_DIRECT_L);
+
+    options.nlopt->stop_value = 1e-12;
+
+    const auto result = solve(
+        [](auto p, auto y) {
+            y[0] = (p[0] + 2.0) * (p[0] - 1.0);
+
+            return true;
+        },
+        { 0.0 },
+        {
+            .initial = { 0.0 },
+            .lower = { -3.0 },
+            .upper = { 3.0 }
+        },
+        options
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+    ASSERT_TRUE(result.residuals.has_value());
+
+    // Either root is a valid solution.
+    EXPECT_NEAR((*result.residuals)[0], 0.0, 1e-4);
+}
+
+TEST(Inversion, NloptSlsqpConstraints) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 0.5, std::sqrt(0.75) },
+        .lower = { 0.0, 0.0 },
+        .upper = { 2.0, 2.0 }
+        });
+
+    problem.add_model(
+        { id },
+        { 3.0, 0.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+            y[1] = p[0][1];
+
+            return true;
+        }
+    );
+
+    problem.add_equality_constraint(
+        { id },
+        { 1e-7 },
+        [](auto const* const* p, auto y) {
+            y[0] =
+                p[0][0] * p[0][0] +
+                p[0][1] * p[0][1] - 1.0;
+
+            return true;
+        }
+    );
+
+    problem.add_inequality_constraint<Diff::Analytical>(
+        { id },
+        { 1e-7 },
+        [](
+            const double* const* p,
+            std::span<double> y,
+            std::span<const std::span<double>> jacobians
+            ) {
+                y[0] = p[0][0] * p[0][0] - 0.36;
+
+                if (!jacobians.empty() && !jacobians[0].empty()) {
+                    jacobians[0][0] = 2.0 * p[0][0];
+                    jacobians[0][1] = 0.0;
+                }
+
+                return true;
+        }
+    );
+
+    const auto result = solve(
+        problem,
+        nlopt_test_options(nlopt::LD_SLSQP)
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+    ASSERT_TRUE(result.constraints_met.has_value());
+    ASSERT_TRUE(result.constraint_values.has_value());
+    ASSERT_EQ(result.constraint_values->size(), 2);
+
+    EXPECT_TRUE(*result.constraints_met);
+
+    EXPECT_NEAR(result.parameters[0], 0.6, 1e-6);
+    EXPECT_NEAR(result.parameters[1], 0.8, 1e-6);
+
+    EXPECT_NEAR((*result.constraint_values)[0], 0.0, 1e-7);
+    EXPECT_LE((*result.constraint_values)[1], 1e-7);
+}
+
+TEST(Inversion, NloptCobylaConstraints) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 0.25, 0.75 },
+        .lower = { 0.0, 0.0 },
+        .upper = { 2.0, 2.0 }
+        });
+
+    problem.add_model(
+        { id },
+        { 2.0, 2.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+            y[1] = p[0][1];
+
+            return true;
+        }
+    );
+
+    problem.add_equality_constraint(
+        { id },
+        { 1e-7 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0] + p[0][1] - 1.0;
+
+            return true;
+        }
+    );
+
+    problem.add_inequality_constraint(
+        { id },
+        { 1e-7, 1e-7 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0] * p[0][0] - 0.16;
+            y[1] = -p[0][1];
+
+            return true;
+        }
+    );
+
+    const auto result = solve(
+        problem,
+        nlopt_test_options(nlopt::LN_COBYLA)
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+    ASSERT_TRUE(result.constraints_met.has_value());
+    ASSERT_TRUE(result.constraint_values.has_value());
+
+    EXPECT_TRUE(*result.constraints_met);
+    EXPECT_EQ(result.constraint_values->size(), 3);
+
+    EXPECT_NEAR(result.parameters[0], 0.4, 1e-5);
+    EXPECT_NEAR(result.parameters[1], 0.6, 1e-5);
+}
+
+TEST(Inversion, NloptFixedCoordinates) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto a = problem.add_parameters({
+        .initial = { 2.0, 1.0 },
+        .fixed_indices = { 0 }
+        });
+
+    const auto b = problem.add_parameters({
+        .initial = { 5.0 },
+        .lower = { 5.0 },
+        .upper = { 5.0 }
+        });
+
+    const auto c = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    problem.add_model<Diff::Analytical>(
+        { c, a, b },
+        { 12.0, 1.0 },
+        [](
+            const double* const* p,
+            std::span<double> y,
+            std::span<const std::span<double>> jacobians
+            ) {
+                y[0] = p[0][0] + p[1][1] + p[2][0];
+                y[1] = p[1][1] - p[0][0];
+
+                if (!jacobians.empty()) {
+                    if (!jacobians[0].empty()) {
+                        jacobians[0][0] = 1.0;
+                        jacobians[0][1] = -1.0;
+                    }
+
+                    if (!jacobians[1].empty()) {
+                        jacobians[1][0] = 0.0;
+                        jacobians[1][1] = 1.0;
+                        jacobians[1][2] = 0.0;
+                        jacobians[1][3] = 1.0;
+                    }
+
+                    if (!jacobians[2].empty()) {
+                        throw std::logic_error(
+                            "Unexpected fixed-block Jacobian request."
+                        );
+                    }
+                }
+
+                return true;
+        }
+    );
+
+    problem.add_inequality_constraint(
+        { a, c },
+        { 1e-7 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][1] + p[1][0] * p[1][0] - 13.0;
+
+            return true;
+        }
+    );
+
+    const auto options =
+        nlopt_test_options(nlopt::LD_SLSQP);
+
+    const auto first = solve(problem, options);
+    const auto second = solve(problem, options);
+
+    ASSERT_TRUE(first.solution_usable) << first.message;
+    ASSERT_TRUE(second.solution_usable) << second.message;
+
+    EXPECT_DOUBLE_EQ(first.parameter_block(a)[0], 2.0);
+    EXPECT_DOUBLE_EQ(first.parameter_block(b)[0], 5.0);
+
+    EXPECT_NEAR(first.parameter_block(a)[1], 4.0, 1e-5);
+    EXPECT_NEAR(first.parameter_block(c)[0], 3.0, 1e-5);
+
+    ASSERT_EQ(first.parameters.size(), second.parameters.size());
+
+    for (std::size_t i = 0; i < first.parameters.size(); ++i) {
+        EXPECT_NEAR(
+            first.parameters[i],
+            second.parameters[i],
+            1e-9
+        );
+    }
+}
+
+TEST(Inversion, NloptAllFixedConstraints) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 2.0 },
+        .fixed_indices = { 0 }
+        });
+
+    problem.add_model(
+        { id },
+        { 0.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+
+            return true;
+        }
+    );
+
+    problem.add_equality_constraint(
+        { id },
+        { 1e-8 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0] - 2.0;
+
+            return true;
+        }
+    );
+
+    const auto options =
+        nlopt_test_options(nlopt::LD_SLSQP);
+
+    const auto feasible = solve(problem, options);
+
+    ASSERT_TRUE(feasible.solution_usable);
+    ASSERT_TRUE(feasible.constraints_met.has_value());
+    ASSERT_TRUE(feasible.final_cost.has_value());
+
+    EXPECT_TRUE(*feasible.constraints_met);
+    EXPECT_DOUBLE_EQ(*feasible.final_cost, 2.0);
+    EXPECT_DOUBLE_EQ(feasible.parameters[0], 2.0);
+
+    EXPECT_FALSE(feasible.nlopt_result_code.has_value());
+    EXPECT_FALSE(feasible.num_objective_evaluations.has_value());
+
+    problem.add_inequality_constraint(
+        { id },
+        { 0.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0] - 1.0;
+
+            return true;
+        }
+    );
+
+    const auto infeasible = solve(problem, options);
+
+    ASSERT_TRUE(infeasible.constraints_met.has_value());
+    ASSERT_TRUE(infeasible.constraint_values.has_value());
+
+    EXPECT_FALSE(infeasible.solution_usable);
+    EXPECT_FALSE(*infeasible.constraints_met);
+    EXPECT_DOUBLE_EQ((*infeasible.constraint_values)[1], 1.0);
+}
+
+TEST(Inversion, NloptRobustObjectiveConsistency) {
+    using namespace invergent;
+
+    for (const auto loss : {
+        Loss::Huber,
+        Loss::SoftL1,
+        Loss::Cauchy,
+        Loss::Tukey
+        }) {
+        Problem problem;
+
+        const auto id = problem.add_parameters({
+            .initial = { 2.0 },
+            .fixed_indices = { 0 }
+            });
+
+        problem.add_model(
+            { id },
+            { 0.0, 0.0 },
+            [](auto const* const* p, auto y) {
+                y[0] = p[0][0];
+                y[1] = 3.0 * p[0][0];
+
+                return true;
+            },
+            {
+                .weights = { 2.0, 0.0 },
+                .loss = RobustLoss{ loss, 3.0 }
+            }
+        );
+
+        problem.add_regularization(
+            { id },
+            { 1.0 },
+            [](auto const* const* p, auto y) {
+                y[0] = p[0][0];
+
+                return true;
+            }
+        );
+
+        const auto ceres_result = solve(problem);
+
+        const auto nlopt_result = solve(
+            problem,
+            nlopt_test_options(nlopt::LN_COBYLA)
+        );
+
+        ASSERT_TRUE(ceres_result.solution_usable);
+        ASSERT_TRUE(nlopt_result.solution_usable);
+
+        ASSERT_TRUE(ceres_result.final_cost.has_value());
+        ASSERT_TRUE(nlopt_result.final_cost.has_value());
+
+        EXPECT_NEAR(
+            *ceres_result.final_cost,
+            *nlopt_result.final_cost,
+            1e-12
+        );
+
+        EXPECT_EQ(ceres_result.predicted, nlopt_result.predicted);
+        EXPECT_EQ(ceres_result.residuals, nlopt_result.residuals);
+    }
+}
+
+TEST(Inversion, NloptUnsupportedConstraints) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    auto model = [](auto const* const* p, auto y) {
+        y[0] = p[0][0];
+
+        return true;
+        };
+
+    problem.add_model({ id }, { 2.0 }, model);
+
+    problem.add_equality_constraint({ id }, { 1e-8 }, model);
+
+    EXPECT_THROW(
+        (void)solve(
+            problem,
+            nlopt_test_options(nlopt::LN_BOBYQA)
+        ),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        (void)solve(problem),
+        std::invalid_argument
+    );
+}
+
+TEST(Inversion, NloptMissingStoppingCriterion) {
+    using namespace invergent;
+
+    SolverOptions options;
+
+    options.nlopt.emplace(nlopt::LD_SLSQP);
+
+    EXPECT_THROW(
+        (void)solve(
+            [](auto p, auto y) {
+                y[0] = p[0];
+
+                return true;
+            },
+            { 3.0 },
+            { .initial = { 1.0 } },
+            options
+        ),
+        std::invalid_argument
+    );
+}
+
+TEST(Inversion, NloptInvalidConfiguration) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    problem.add_model(
+        { id },
+        { 3.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+
+            return true;
+        }
+    );
+
+    auto options = nlopt_test_options(nlopt::LD_SLSQP);
+
+    options.backend = Backend::CUDA;
+
+    EXPECT_THROW(
+        (void)solve(problem, options),
+        std::invalid_argument
+    );
+
+    options.backend = Backend::CPU;
+    options.max_iterations = 100;
+
+    EXPECT_THROW(
+        (void)solve(problem, options),
+        std::invalid_argument
+    );
+
+    options.max_iterations.reset();
+    options.num_threads = 0;
+
+    EXPECT_THROW(
+        (void)solve(problem, options),
+        std::invalid_argument
+    );
+}
+
+TEST(Inversion, NloptObjectiveException) {
+    using namespace invergent;
+
+    EXPECT_THROW(
+        (void)solve(
+            [](auto, auto) -> bool {
+                throw std::domain_error("Original model exception.");
+            },
+            { 1.0 },
+            { .initial = { 0.0 } },
+            nlopt_test_options(nlopt::LD_SLSQP)
+        ),
+        std::domain_error
+    );
+}
+
+TEST(Inversion, NloptConstraintException) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    problem.add_model(
+        { id },
+        { 3.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+
+            return true;
+        }
+    );
+
+    problem.add_inequality_constraint(
+        { id },
+        { 1e-8 },
+        [](auto const* const*, auto) -> bool {
+            throw std::domain_error("Original constraint exception.");
+        }
+    );
+
+    EXPECT_THROW(
+        (void)solve(
+            problem,
+            nlopt_test_options(nlopt::LN_COBYLA)
+        ),
+        std::domain_error
+    );
+}
+
+TEST(Inversion, NloptObjectiveFailure) {
+    using namespace invergent;
+
+    const auto result = solve(
+        [](auto, auto) {
+            return false;
+        },
+        { 1.0 },
+        { .initial = { 0.0 } },
+        nlopt_test_options(nlopt::LD_SLSQP)
+    );
+
+    EXPECT_FALSE(result.solution_usable);
+    EXPECT_FALSE(result.predicted.has_value());
+    EXPECT_FALSE(result.residuals.has_value());
+    EXPECT_FALSE(result.evaluation_message.empty());
+}
+
+TEST(Inversion, NloptIncompleteConstraint) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    problem.add_model(
+        { id },
+        { 3.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+
+            return true;
+        }
+    );
+
+    problem.add_inequality_constraint(
+        { id },
+        { 1e-8, 1e-8 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0] - 2.0;
+
+            // Intentionally leaves the second output unwritten.
+            return true;
+        }
+    );
+
+    const auto result = solve(
+        problem,
+        nlopt_test_options(nlopt::LN_COBYLA)
+    );
+
+    EXPECT_FALSE(result.solution_usable);
+    EXPECT_FALSE(result.constraints_met.has_value());
+    EXPECT_FALSE(result.evaluation_message.empty());
+}
+
+TEST(Inversion, NloptIncompleteConstraintJacobian) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    problem.add_model(
+        { id },
+        { 3.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+
+            return true;
+        }
+    );
+
+    problem.add_inequality_constraint<Diff::Analytical>(
+        { id },
+        { 1e-8 },
+        [](
+            const double* const* p,
+            std::span<double> y,
+            std::span<const std::span<double>>
+            ) {
+                y[0] = p[0][0] - 2.0;
+
+                // Intentionally leaves the requested Jacobian unwritten.
+                return true;
+        }
+    );
+
+    const auto result = solve(
+        problem,
+        nlopt_test_options(nlopt::LD_SLSQP)
+    );
+
+    EXPECT_FALSE(result.solution_usable);
+    EXPECT_FALSE(result.constraints_met.has_value());
+    EXPECT_FALSE(result.evaluation_message.empty());
+}
+
+TEST(Inversion, NloptEvaluationLimit) {
+    using namespace invergent;
+
+    SolverOptions options;
+
+    options.nlopt.emplace(nlopt::LD_SLSQP);
+    options.nlopt->max_evaluations = 1;
+
+    const auto result = solve(
+        [](auto p, auto y) {
+            y[0] = p[0];
+
+            return true;
+        },
+        { 5.0 },
+        { .initial = { 0.0 } },
+        options
+    );
+
+    ASSERT_TRUE(result.nlopt_result_code.has_value());
+    ASSERT_TRUE(result.num_objective_evaluations.has_value());
+
+    EXPECT_EQ(
+        *result.nlopt_result_code,
+        static_cast<int>(nlopt::MAXEVAL_REACHED)
+    );
+
+    EXPECT_FALSE(result.converged);
+    EXPECT_FALSE(result.num_iterations.has_value());
+}
+
+TEST(Inversion, InvalidNonlinearConstraintRegistration) {
+    using namespace invergent;
+
+    Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    auto model = [](auto const* const* p, auto y) {
+        y[0] = p[0][0];
+
+        return true;
+        };
+
+    EXPECT_THROW(
+        problem.add_equality_constraint(
+            { id },
+            { -1.0 },
+            model
+        ),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        problem.add_inequality_constraint(
+            { id },
+            {},
+            model
+        ),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        problem.add_equality_constraint(
+            { id },
+            { std::numeric_limits<double>::quiet_NaN() },
+            model
+        ),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        problem.add_inequality_constraint(
+            { id + 1 },
+            { 1e-8 },
+            model
+        ),
+        std::invalid_argument
+    );
+}
+
+TEST(Inversion, NloptUnboundedGlobalSearch) {
+    using namespace invergent;
+
+    EXPECT_THROW(
+        (void)solve(
+            [](auto p, auto y) {
+                y[0] = p[0];
+
+                return true;
+            },
+            { 3.0 },
+            { .initial = { 1.0 } },
+            nlopt_test_options(nlopt::GN_DIRECT_L)
+        ),
+        std::invalid_argument
+    );
+}

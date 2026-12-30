@@ -31,6 +31,18 @@ namespace invergent {
         std::string message;
         std::string evaluation_message;
 
+        // Requested NLopt algorithm and native termination code.
+        // Unset when NLopt optimization is not selected or invoked.
+        std::optional<std::string> requested_nlopt_algorithm;
+        std::optional<int> nlopt_result_code;
+
+        // Native objective evaluation count.
+        std::optional<int> num_objective_evaluations;
+
+        // Nonlinear constraint outputs in registration order.
+        std::optional<std::vector<double>> constraint_values;
+        std::optional<bool> constraints_met;
+
         // Requested execution configuration.
         std::optional<Backend> requested_backend;
         std::optional<LinearSolver> requested_linear_solver;
