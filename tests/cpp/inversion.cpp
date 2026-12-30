@@ -1,9 +1,10 @@
 #include <gtest/gtest.h>
-
 #include <cmath>
 #include <stdexcept>
-
 #include <invergent/invergent.hpp>
+#include <limits>
+#include <span>
+#include <vector>
 
 TEST(Inversion, AlphaBlending) {
     auto model = [](auto p, auto y) {
@@ -248,6 +249,547 @@ TEST(Inversion, PreservesModelException) {
 
     EXPECT_THROW(
         invergent::solve(model, { 3.0 }, { .initial = { 1.0 } }),
+        std::logic_error
+    );
+}
+
+TEST(Inversion, ResultOrdering) {
+    invergent::Problem problem;
+
+    const auto a = problem.add_parameters({
+        .initial = { 1.0, 1.0 }
+        });
+
+    const auto b = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    // Register model dependencies in a different order
+    // from the parameter registration order.
+    problem.add_model(
+        { b, a },
+        { 6.0, 3.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0] + p[1][0];
+            y[1] = p[1][1];
+            return true;
+        }
+    );
+
+    problem.add_model(
+        { b },
+        { 4.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+            return true;
+        }
+    );
+
+    auto result = invergent::solve(problem);
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+    ASSERT_EQ(result.parameters.size(), 3u);
+
+    EXPECT_EQ(
+        result.parameter_offsets,
+        (std::vector<std::size_t>{ 0, 2, 3 })
+    );
+
+    EXPECT_NEAR(result.parameters[0], 2.0, 1e-6);
+    EXPECT_NEAR(result.parameters[1], 3.0, 1e-6);
+    EXPECT_NEAR(result.parameters[2], 4.0, 1e-6);
+
+    ASSERT_TRUE(result.predicted.has_value());
+    ASSERT_TRUE(result.residuals.has_value());
+
+    ASSERT_EQ(result.predicted->size(), 3u);
+    ASSERT_EQ(result.residuals->size(), 3u);
+
+    EXPECT_NEAR((*result.predicted)[0], 6.0, 1e-6);
+    EXPECT_NEAR((*result.predicted)[1], 3.0, 1e-6);
+    EXPECT_NEAR((*result.predicted)[2], 4.0, 1e-6);
+
+    for (double residual : *result.residuals) {
+        EXPECT_NEAR(residual, 0.0, 1e-6);
+    }
+
+    EXPECT_FALSE(result.target_met.has_value());
+    EXPECT_THROW(result.parameter_block(2), std::out_of_range);
+}
+
+TEST(Inversion, AllParametersFixed) {
+    auto result = invergent::solve(
+        [](auto p, auto y) {
+            y[0] = p[0] + p[1];
+            y[1] = p[0] * p[1];
+            return true;
+        },
+        { 4.0, 7.0 },
+        {
+            .initial = { 2.0, 3.0 },
+            .fixed_indices = { 0, 1 }
+        },
+        {
+            .target_tolerances = { 1.0, 1.0 }
+        }
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+    ASSERT_TRUE(result.final_cost.has_value());
+    ASSERT_TRUE(result.predicted.has_value());
+    ASSERT_TRUE(result.residuals.has_value());
+    ASSERT_TRUE(result.target_met.has_value());
+
+    EXPECT_EQ(result.parameters[0], 2.0);
+    EXPECT_EQ(result.parameters[1], 3.0);
+
+    EXPECT_DOUBLE_EQ((*result.predicted)[0], 5.0);
+    EXPECT_DOUBLE_EQ((*result.predicted)[1], 6.0);
+
+    EXPECT_DOUBLE_EQ((*result.residuals)[0], 1.0);
+    EXPECT_DOUBLE_EQ((*result.residuals)[1], -1.0);
+
+    EXPECT_DOUBLE_EQ(*result.final_cost, 1.0);
+    EXPECT_TRUE(*result.target_met);
+}
+
+TEST(Inversion, EqualBoundsFixParameter) {
+    auto result = invergent::solve(
+        [](auto p, auto y) {
+            y[0] = p[0] + p[1];
+            return true;
+        },
+        { 5.0 },
+        {
+            .initial = { 1.0, 3.0 },
+            .lower = { 0.0, 3.0 },
+            .upper = { 10.0, 3.0 }
+        }
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+
+    EXPECT_NEAR(result.parameters[0], 2.0, 1e-6);
+    EXPECT_EQ(result.parameters[1], 3.0);
+}
+
+TEST(Inversion, ActiveParameterBound) {
+    auto result = invergent::solve(
+        [](auto p, auto y) {
+            y[0] = p[0];
+            return true;
+        },
+        { 5.0 },
+        {
+            .initial = { 1.0 },
+            .lower = { 0.0 },
+            .upper = { 3.0 }
+        }
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+    ASSERT_TRUE(result.final_cost.has_value());
+
+    EXPECT_NEAR(result.parameters[0], 3.0, 1e-6);
+    EXPECT_NEAR(*result.final_cost, 2.0, 1e-6);
+}
+
+TEST(Inversion, DifferentiationConsistency) {
+    auto model = [](auto p, auto y) {
+        y[0] = p[0] * p[0] + p[1];
+        y[1] = p[1];
+        return true;
+        };
+
+    const invergent::Parameters parameters{
+        .initial = { 1.0, 1.0 },
+        .lower = { 0.0, 0.0 }
+    };
+
+    auto automatic = invergent::solve<invergent::Diff::Automatic>(
+        model,
+        { 7.0, 3.0 },
+        parameters
+    );
+
+    auto numeric = invergent::solve<invergent::Diff::Numeric>(
+        model,
+        { 7.0, 3.0 },
+        parameters
+    );
+
+    ASSERT_TRUE(automatic.solution_usable) << automatic.message;
+    ASSERT_TRUE(numeric.solution_usable) << numeric.message;
+
+    EXPECT_NEAR(automatic.parameters[0], 2.0, 1e-6);
+    EXPECT_NEAR(automatic.parameters[1], 3.0, 1e-6);
+
+    EXPECT_NEAR(numeric.parameters[0], 2.0, 1e-6);
+    EXPECT_NEAR(numeric.parameters[1], 3.0, 1e-6);
+}
+
+TEST(Inversion, LinearSolverConsistency) {
+    auto model = [](auto p, auto y) {
+        y[0] = 2.0 * p[0] + p[1];
+        y[1] = p[0] + 3.0 * p[1];
+        return true;
+        };
+
+    const invergent::Parameters parameters{
+        .initial = { 0.0, 0.0 }
+    };
+
+    auto dense = invergent::solve(
+        model,
+        { 7.0, 11.0 },
+        parameters,
+        {
+            .linear_solver = invergent::LinearSolver::DenseQR
+        }
+    );
+
+    auto sparse = invergent::solve(
+        model,
+        { 7.0, 11.0 },
+        parameters,
+        {
+            .linear_solver =
+                invergent::LinearSolver::SparseNormalCholesky
+        }
+    );
+
+    ASSERT_TRUE(dense.solution_usable) << dense.message;
+    ASSERT_TRUE(sparse.solution_usable) << sparse.message;
+
+    EXPECT_NEAR(dense.parameters[0], 2.0, 1e-6);
+    EXPECT_NEAR(dense.parameters[1], 3.0, 1e-6);
+
+    EXPECT_NEAR(sparse.parameters[0], 2.0, 1e-6);
+    EXPECT_NEAR(sparse.parameters[1], 3.0, 1e-6);
+}
+
+TEST(Inversion, PreservesInitialParameters) {
+    invergent::Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    problem.add_model(
+        { id },
+        { 5.0 },
+        [](auto const* const* p, auto y) {
+            y[0] = p[0][0];
+            return true;
+        }
+    );
+
+    auto solved = invergent::solve(problem);
+
+    ASSERT_TRUE(solved.solution_usable) << solved.message;
+    EXPECT_NEAR(solved.parameters[0], 5.0, 1e-6);
+
+    // Prevent optimization steps to inspect the stored initial value.
+    auto initial = invergent::solve(
+        problem,
+        { .max_iterations = 0 }
+    );
+
+    ASSERT_TRUE(initial.solution_usable) << initial.message;
+
+    EXPECT_EQ(initial.parameters[0], 1.0);
+    EXPECT_FALSE(initial.converged);
+}
+
+TEST(Inversion, UnderdeterminedProblem) {
+    auto result = invergent::solve(
+        [](auto p, auto y) {
+            y[0] = p[0] + p[1];
+            return true;
+        },
+        { 5.0 },
+        { .initial = { 0.0, 0.0 } }
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+    ASSERT_TRUE(result.residuals.has_value());
+
+    // Multiple parameter combinations satisfy this problem.
+    EXPECT_NEAR(
+        result.parameters[0] + result.parameters[1],
+        5.0,
+        1e-6
+    );
+
+    EXPECT_NEAR((*result.residuals)[0], 0.0, 1e-6);
+}
+
+TEST(Inversion, RankDeficientProblem) {
+    auto result = invergent::solve(
+        [](auto p, auto y) {
+            y[0] = p[0] + p[1];
+            y[1] = 2.0 * (p[0] + p[1]);
+            return true;
+        },
+        { 5.0, 10.0 },
+        { .initial = { 0.0, 0.0 } }
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+    ASSERT_TRUE(result.residuals.has_value());
+
+    for (double residual : *result.residuals) {
+        EXPECT_NEAR(residual, 0.0, 1e-6);
+    }
+}
+
+TEST(Inversion, IllConditionedProblem) {
+    auto result = invergent::solve(
+        [](auto p, auto y) {
+            y[0] = p[0];
+            y[1] = 1e-4 * p[1];
+            return true;
+        },
+        { 2.0, 3e-4 },
+        { .initial = { 0.0, 0.0 } },
+        {
+            .function_tolerance = 1e-14,
+            .parameter_tolerance = 1e-14,
+            .gradient_tolerance = 1e-15
+        }
+    );
+
+    ASSERT_TRUE(result.solution_usable) << result.message;
+
+    EXPECT_NEAR(result.parameters[0], 2.0, 1e-6);
+    EXPECT_NEAR(result.parameters[1], 3.0, 1e-6);
+}
+
+TEST(Inversion, InvalidParameterRegistration) {
+    invergent::Problem problem;
+
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+
+    EXPECT_THROW(
+        problem.add_parameters({}),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        problem.add_parameters({ .initial = { nan } }),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        problem.add_parameters({
+            .initial = { 1.0, 2.0 },
+            .lower = { 0.0 }
+            }),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        problem.add_parameters({
+            .initial = { 1.0 },
+            .fixed_indices = { 1 }
+            }),
+        std::invalid_argument
+    );
+}
+
+TEST(Inversion, InvalidModelRegistration) {
+    invergent::Problem problem;
+
+    const auto id = problem.add_parameters({
+        .initial = { 1.0 }
+        });
+
+    auto model = [](auto const* const* p, auto y) {
+        y[0] = p[0][0];
+        return true;
+        };
+
+    EXPECT_THROW(
+        problem.add_model({}, { 3.0 }, model),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        problem.add_model({ id }, {}, model),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        problem.add_model({ id + 1 }, { 3.0 }, model),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        problem.add_model({ id, id }, { 3.0 }, model),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        problem.add_model(
+            { id },
+            { std::numeric_limits<double>::infinity() },
+            model
+        ),
+        std::invalid_argument
+    );
+}
+
+TEST(Inversion, EmptyProblem) {
+    invergent::Problem problem;
+
+    EXPECT_THROW(
+        invergent::solve(problem),
+        std::invalid_argument
+    );
+}
+
+TEST(Inversion, InvalidSolverConfiguration) {
+    auto model = [](auto p, auto y) {
+        y[0] = p[0];
+        return true;
+        };
+
+    EXPECT_THROW(
+        invergent::solve(
+            model,
+            { 3.0 },
+            { .initial = { 1.0 } },
+            { .max_iterations = -1 }
+        ),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        invergent::solve(
+            model,
+            { 3.0 },
+            { .initial = { 1.0 } },
+            { .num_threads = 0 }
+        ),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        invergent::solve(
+            model,
+            { 3.0 },
+            { .initial = { 1.0 } },
+            { .target_tolerances = { 1e-6, 1e-6 } }
+        ),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        invergent::solve(
+            model,
+            { 3.0 },
+            { .initial = { 1.0 } },
+            { .target_tolerances = { -1.0 } }
+        ),
+        std::invalid_argument
+    );
+}
+
+TEST(Inversion, ModelEvaluationFailure) {
+    auto result = invergent::solve(
+        [](auto, auto) {
+            return false;
+        },
+        { 3.0 },
+        { .initial = { 1.0 } }
+    );
+
+    EXPECT_FALSE(result.solution_usable);
+    EXPECT_FALSE(result.converged);
+
+    EXPECT_FALSE(result.predicted.has_value());
+    EXPECT_FALSE(result.residuals.has_value());
+    EXPECT_FALSE(result.target_met.has_value());
+
+    EXPECT_FALSE(result.message.empty());
+}
+
+TEST(Inversion, NonFiniteModelOutput) {
+    auto result = invergent::solve<invergent::Diff::Numeric>(
+        [](std::span<const double>, std::span<double> y) {
+            y[0] = std::numeric_limits<double>::quiet_NaN();
+            return true;
+        },
+        { 3.0 },
+        { .initial = { 1.0 } }
+    );
+
+    EXPECT_FALSE(result.solution_usable);
+    EXPECT_FALSE(result.predicted.has_value());
+    EXPECT_FALSE(result.residuals.has_value());
+    EXPECT_FALSE(result.target_met.has_value());
+}
+
+TEST(Inversion, FinalEvaluationFailure) {
+    for (const bool nonfinite : { false, true }) {
+        SCOPED_TRACE(nonfinite);
+
+        int evaluations = 0;
+
+        auto result = invergent::solve<invergent::Diff::Numeric>(
+            [&](std::span<const double> p, std::span<double> y) {
+                // Inject a failure after the fixed-cost evaluation.
+                if (++evaluations == 1) {
+                    y[0] = p[0];
+                    return true;
+                }
+
+                if (nonfinite) {
+                    y[0] = std::numeric_limits<double>::quiet_NaN();
+                    return true;
+                }
+
+                return false;
+            },
+            { 3.0 },
+            {
+                .initial = { 3.0 },
+                .fixed_indices = { 0 }
+            },
+            {
+                .target_tolerances = { 1e-6 }
+            }
+        );
+
+        EXPECT_TRUE(result.solution_usable) << result.message;
+        EXPECT_FALSE(result.predicted.has_value());
+        EXPECT_FALSE(result.residuals.has_value());
+        EXPECT_FALSE(result.target_met.has_value());
+        EXPECT_FALSE(result.evaluation_message.empty());
+    }
+}
+
+TEST(Inversion, FinalEvaluationPreservesException) {
+    int evaluations = 0;
+
+    auto model = [&](auto p, auto y) {
+        if (++evaluations > 1) {
+            throw std::logic_error("Final evaluation failed.");
+        }
+
+        y[0] = p[0];
+        return true;
+        };
+
+    EXPECT_THROW(
+        invergent::solve(
+            model,
+            { 3.0 },
+            {
+                .initial = { 3.0 },
+                .fixed_indices = { 0 }
+            }
+        ),
         std::logic_error
     );
 }
