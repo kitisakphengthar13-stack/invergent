@@ -412,6 +412,7 @@ TEST(Analysis, AllParametersFixed) {
 
 TEST(Analysis, EstimatedNoiseVariance) {
     SolverOptions options;
+    options.function_tolerance = 1e-12;
 
     options.analysis.emplace();
     options.analysis->uncertainty.emplace();

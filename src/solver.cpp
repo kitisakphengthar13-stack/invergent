@@ -699,15 +699,9 @@ namespace invergent {
 
         detail::EvaluationFailure failure;
         ceres::Problem native;
-
         std::vector<std::vector<int>> analysis_fixed;
 
-        if (options.analysis) {
-            analysis_fixed.push_back(fixed);
-        }
-
         NloptContext nlopt_context{ native, failure };
-
         std::vector<CoordinateMap> free_columns(
             options.nlopt ? working.size() : 0
         );
@@ -776,6 +770,10 @@ namespace invergent {
                 std::unique(fixed.begin(), fixed.end()),
                 fixed.end()
             );
+            
+            if (options.analysis) {
+                analysis_fixed.push_back(fixed);
+            }
 
             if (options.nlopt && fixed.size() != values.size()) {
                 nlopt_context.evaluation.parameter_blocks.push_back(
