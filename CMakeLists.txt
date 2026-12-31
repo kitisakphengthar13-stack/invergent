@@ -88,7 +88,6 @@ if(INVERGENT_BUILD_TESTS)
     # External dependency verification
     add_executable(dependency_tests
         tests/cpp/dependencies.cpp
-        tests/cpp/analysis.cpp
     )
 
     target_link_libraries(dependency_tests PRIVATE
@@ -109,6 +108,7 @@ if(INVERGENT_BUILD_TESTS)
     # Invergent core verification
     add_executable(invergent_tests
         tests/cpp/inversion.cpp
+        tests/cpp/analysis.cpp
     )
 
     target_link_libraries(invergent_tests PRIVATE
