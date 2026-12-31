@@ -38,6 +38,7 @@ The public API must be tested for:
 - Solver configuration and native defaults.
 - Repeated solves without modifying initial parameters.
 - Parameter block identification and result ordering.
+- Compile-time verification that parameter block views are accessible from mutable and const lvalue results, but not from rvalues.
 - Weighted observations and zero-weight components.
 - Robust loss functions and residual block semantics.
 - Regularization with shared parameter blocks.
@@ -251,7 +252,9 @@ It adds 11 inversion tests on all configurations and 11 analysis tests on CPU-on
 
 The initial suite passed 111 tests in each CPU-only configuration and 119 in each CUDA-enabled configuration. Commit `52a6053` adds two analysis tests covering nonlinear covariance and uncertainty for parameters near either bound without reaching it, using both dense SVD and sparse QR.
 
-Recorded results at commit `52a6053` on the development machine:
+Commit `d1220a3` restricts parameter block access to lvalue results and adds four compile-time assertions. These assertions do not add CTest cases.
+
+All four configurations passed at commit `52a6053` and again at commit `d1220a3`. Recorded results on the development machine:
 
 | Configuration | Dependency tests | Inversion tests | Analysis tests | CTest result |
 | --- | ---: | ---: | ---: | ---: |
