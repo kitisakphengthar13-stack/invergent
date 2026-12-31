@@ -57,6 +57,9 @@ namespace invergent {
 
         // Selects complementary NLopt optimization when specified.
         std::optional<NloptOptions> nlopt;
+
+        // Enables post-solve observation analysis.
+        std::optional<AnalysisOptions> analysis;
     };
 
     /**

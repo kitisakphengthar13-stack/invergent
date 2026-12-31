@@ -362,12 +362,14 @@ namespace invergent {
         struct ModelBlock {
             std::vector<ParameterId> parameters;
             std::vector<double> target;
+            std::vector<double> sqrt_weights;
 
             std::optional<RobustLoss> loss;
 
-            // Creates a native cost function for the current solve.
+            // Creates a native cost function using the supplied weights.
             std::function<
                 std::unique_ptr<ceres::DynamicCostFunction>(
+                    std::span<const double>,
                     std::span<const double>,
                     detail::EvaluationFailure&
                 )
@@ -423,22 +425,21 @@ namespace invergent {
                 std::forward<Model>(model)
             );
 
-            // Precompute square roots of weights for residuals and Jacobians.
-            auto sqrt_weights = std::move(options.weights);
-
-            for (double& weight : sqrt_weights) {
-                weight = std::sqrt(weight);
-            }
-
             ModelBlock block;
 
             block.parameters = std::move(parameters);
             block.target = std::move(target);
             block.loss = options.loss;
+            block.sqrt_weights = std::move(options.weights);
+
+            for (double& weight : block.sqrt_weights) {
+                weight = std::sqrt(weight);
+            }
 
             block.create_cost =
-                [stored_model, sqrt_weights = std::move(sqrt_weights)](
+                [stored_model](
                     std::span<const double> values,
+                    std::span<const double> sqrt_weights,
                     detail::EvaluationFailure& failure
                     ) -> std::unique_ptr<ceres::DynamicCostFunction> {
 

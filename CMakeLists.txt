@@ -43,6 +43,7 @@ endif()
 add_library(invergent STATIC
     src/problem.cpp
     src/solver.cpp
+    src/analysis.cpp
 )
 
 add_library(Invergent::invergent ALIAS invergent)
@@ -53,9 +54,12 @@ target_include_directories(invergent PUBLIC
 
 target_compile_features(invergent PUBLIC cxx_std_20)
 
-target_link_libraries(invergent PUBLIC
-    Ceres::ceres
-    NLopt::nlopt
+target_link_libraries(invergent
+    PUBLIC
+        Ceres::ceres
+        NLopt::nlopt
+    PRIVATE
+        Eigen3::Eigen
 )
 
 if(INVERGENT_ENABLE_CUDA)
@@ -84,6 +88,7 @@ if(INVERGENT_BUILD_TESTS)
     # External dependency verification
     add_executable(dependency_tests
         tests/cpp/dependencies.cpp
+        tests/cpp/analysis.cpp
     )
 
     target_link_libraries(dependency_tests PRIVATE

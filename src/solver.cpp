@@ -9,6 +9,8 @@
 #include <memory>
 #include <chrono>
 #include <new>
+#include "analysis_internal.hpp"
+#include <ceres/crs_matrix.h>
 
 #ifdef INVERGENT_ENABLE_CUDA
 #include <cuda_runtime_api.h>
@@ -590,6 +592,9 @@ namespace invergent {
         const Problem& problem,
         const SolverOptions& options
     ) {
+        if (options.analysis) {
+            detail::validate_analysis_options(*options.analysis);
+        }
         if (problem.models_.empty()) {
             throw std::invalid_argument(
                 "The inverse problem contains no model blocks."
@@ -623,7 +628,9 @@ namespace invergent {
                     "Evaluation thread count must be positive."
                 );
             }
+        }
 
+        if (options.nlopt || options.analysis) {
             // Ceres evaluation uses int for aggregate parameter and
             // residual dimensions, not only individual block dimensions.
             constexpr auto max_size =
@@ -692,6 +699,12 @@ namespace invergent {
 
         detail::EvaluationFailure failure;
         ceres::Problem native;
+
+        std::vector<std::vector<int>> analysis_fixed;
+
+        if (options.analysis) {
+            analysis_fixed.push_back(fixed);
+        }
 
         NloptContext nlopt_context{ native, failure };
 
@@ -817,65 +830,77 @@ namespace invergent {
         }
 
         // Preserve the dependencies of observation and regularization blocks.
-        const auto register_block = [&](const auto& model) {
-            auto cost = model.create_cost(model.target, failure);
+        const auto register_block = [&](
+            const auto& model,
+            ceres::Problem& destination,
+            bool raw = false
+            ) {
+                const auto weights = raw
+                    ? std::span<const double>{}
+                : std::span<const double>(model.sqrt_weights);
 
-            std::vector<double*> parameter_blocks;
-            parameter_blocks.reserve(model.parameters.size());
-
-            for (const auto id : model.parameters) {
-                cost->AddParameterBlock(
-                    static_cast<int>(working[id].size())
+                auto cost = model.create_cost(
+                    model.target,
+                    weights,
+                    failure
                 );
 
-                parameter_blocks.push_back(working[id].data());
-            }
+                std::vector<double*> parameter_blocks;
+                parameter_blocks.reserve(model.parameters.size());
 
-            cost->SetNumResiduals(
-                static_cast<int>(model.target.size())
-            );
+                for (const auto id : model.parameters) {
+                    cost->AddParameterBlock(
+                        static_cast<int>(working[id].size())
+                    );
 
-            std::unique_ptr<ceres::LossFunction> loss;
-
-            if (model.loss) {
-                const double scale = model.loss->scale;
-
-                switch (model.loss->type) {
-                case Loss::Huber:
-                    loss = std::make_unique<ceres::HuberLoss>(scale);
-                    break;
-
-                case Loss::SoftL1:
-                    loss = std::make_unique<ceres::SoftLOneLoss>(scale);
-                    break;
-
-                case Loss::Cauchy:
-                    loss = std::make_unique<ceres::CauchyLoss>(scale);
-                    break;
-
-                case Loss::Tukey:
-                    loss = std::make_unique<ceres::TukeyLoss>(scale);
-                    break;
+                    parameter_blocks.push_back(working[id].data());
                 }
-            }
 
-            native.AddResidualBlock(
-                cost.get(),
-                loss.get(),
-                parameter_blocks
-            );
+                cost->SetNumResiduals(
+                    static_cast<int>(model.target.size())
+                );
 
-            // The native Ceres Problem owns registered cost and loss functions.
-            cost.release();
-            loss.release();
+                std::unique_ptr<ceres::LossFunction> loss;
+
+                if (!raw && model.loss) {
+                    const double scale = model.loss->scale;
+
+                    switch (model.loss->type) {
+                    case Loss::Huber:
+                        loss = std::make_unique<ceres::HuberLoss>(scale);
+                        break;
+
+                    case Loss::SoftL1:
+                        loss = std::make_unique<ceres::SoftLOneLoss>(scale);
+                        break;
+
+                    case Loss::Cauchy:
+                        loss = std::make_unique<ceres::CauchyLoss>(scale);
+                        break;
+
+                    case Loss::Tukey:
+                        loss = std::make_unique<ceres::TukeyLoss>(scale);
+                        break;
+                    }
+                }
+
+                destination.AddResidualBlock(
+                    cost.get(),
+                    loss.get(),
+                    parameter_blocks
+                );
+
+                // Ceres owns the registered cost and loss functions.
+                cost.release();
+                loss.release();
             };
 
         for (const auto& model : problem.models_) {
-            register_block(model);
+            register_block(model, native);
         }
 
         for (const auto& regularizer : problem.regularizers_) {
-            register_block(regularizer);
+            register_block(regularizer, native);
         }
 
         Result result;
@@ -889,12 +914,16 @@ namespace invergent {
                 const auto& model = block.model;
 
                 NloptConstraint constraint{
-                    &nlopt_context,
-                    model.create_cost(model.target, failure),
-                    {},
-                    {},
-                    block.tolerances,
-                    block.equality
+                   &nlopt_context,
+                   model.create_cost(
+                       model.target,
+                       model.sqrt_weights,
+                       failure
+                   ),
+                   {},
+                   {},
+                   block.tolerances,
+                   block.equality
                 };
 
                 for (const auto id : model.parameters) {
@@ -1174,6 +1203,230 @@ namespace invergent {
 
         result.predicted = std::move(predicted);
         result.residuals = std::move(residuals);
+
+        if (options.analysis) {
+            AnalysisResult analysis;
+
+            auto& jacobian = analysis.raw_jacobian;
+
+            jacobian.rows = target_count;
+
+            ceres::Problem raw_problem;
+            ceres::Problem::EvaluateOptions evaluation;
+
+            evaluation.apply_loss_function = false;
+            evaluation.num_threads = options.num_threads.value_or(1);
+
+            bool active_bound = false;
+
+            // Register the same parameter coordinates as the optimizer.
+            for (std::size_t id = 0; id < working.size(); ++id) {
+                auto& values = working[id];
+
+                const auto& definition = problem.parameters_[id];
+                const auto& fixed = analysis_fixed[id];
+
+                raw_problem.AddParameterBlock(
+                    values.data(),
+                    static_cast<int>(values.size())
+                );
+
+                if (fixed.size() == values.size()) {
+                    raw_problem.SetParameterBlockConstant(values.data());
+                    continue;
+                }
+
+                if (!fixed.empty()) {
+                    raw_problem.SetManifold(
+                        values.data(),
+                        new ceres::SubsetManifold(
+                            static_cast<int>(values.size()),
+                            fixed
+                        )
+                    );
+                }
+
+                evaluation.parameter_blocks.push_back(values.data());
+
+                for (std::size_t i = 0; i < values.size(); ++i) {
+                    if (std::binary_search(
+                        fixed.begin(),
+                        fixed.end(),
+                        static_cast<int>(i)
+                    )) {
+                        continue;
+                    }
+
+                    analysis.free_parameter_indices.push_back(
+                        result.parameter_offsets[id] + i
+                    );
+
+                    const bool at_lower =
+                        !definition.lower.empty() &&
+                        values[i] == definition.lower[i];
+
+                    const bool at_upper =
+                        !definition.upper.empty() &&
+                        values[i] == definition.upper[i];
+
+                    active_bound =
+                        active_bound || at_lower || at_upper;
+                }
+            }
+
+            jacobian.columns =
+                analysis.free_parameter_indices.size();
+
+            std::vector<double> sqrt_weights;
+            sqrt_weights.reserve(target_count);
+
+            bool robust_loss = false;
+
+            constexpr auto max_nonzeros = static_cast<std::size_t>(
+                std::numeric_limits<int>::max()
+                );
+
+            std::size_t structural_nonzeros = 0;
+
+            // Only observation models contribute to data analysis.
+            for (const auto& model : problem.models_) {
+                robust_loss = robust_loss || model.loss.has_value();
+
+                if (model.sqrt_weights.empty()) {
+                    sqrt_weights.insert(
+                        sqrt_weights.end(),
+                        model.target.size(),
+                        1.0
+                    );
+                }
+                else {
+                    sqrt_weights.insert(
+                        sqrt_weights.end(),
+                        model.sqrt_weights.begin(),
+                        model.sqrt_weights.end()
+                    );
+                }
+
+                std::size_t model_columns = 0;
+
+                for (const auto id : model.parameters) {
+                    model_columns +=
+                        working[id].size() -
+                        analysis_fixed[id].size();
+                }
+
+                if (model_columns != 0 &&
+                    model.target.size() >
+                    (max_nonzeros - structural_nonzeros) /
+                    model_columns) {
+
+                    result.analysis_message =
+                        "Jacobian dimensions exceed the Ceres "
+                        "compressed sparse row storage limit.";
+
+                    return result;
+                }
+
+                structural_nonzeros +=
+                    model.target.size() * model_columns;
+
+                if (jacobian.columns != 0) {
+                    register_block(model, raw_problem, true);
+                }
+            }
+
+            if (jacobian.columns == 0) {
+                // A valid observation Jacobian with no free coordinates.
+                jacobian.row_offsets.assign(target_count + 1, 0);
+            }
+            else {
+                ceres::CRSMatrix native_jacobian;
+
+                const bool evaluated = raw_problem.Evaluate(
+                    evaluation,
+                    nullptr,
+                    nullptr,
+                    nullptr,
+                    &native_jacobian
+                );
+
+                if (failure.exception) {
+                    std::rethrow_exception(failure.exception);
+                }
+
+                if (!evaluated) {
+                    result.analysis_message =
+                        "Ceres observation Jacobian evaluation failed.";
+
+                    return result;
+                }
+
+                if (native_jacobian.num_rows !=
+                    static_cast<int>(jacobian.rows) ||
+                    native_jacobian.num_cols !=
+                    static_cast<int>(jacobian.columns)) {
+
+                    result.analysis_message =
+                        "Ceres returned unexpected Jacobian dimensions.";
+
+                    return result;
+                }
+
+                if (!finite_values(native_jacobian.values)) {
+                    result.analysis_message =
+                        "Raw Jacobian contains non-finite values.";
+
+                    return result;
+                }
+
+                jacobian.row_offsets =
+                    std::move(native_jacobian.rows);
+
+                jacobian.column_indices =
+                    std::move(native_jacobian.cols);
+
+                jacobian.values =
+                    std::move(native_jacobian.values);
+            }
+
+            std::string uncertainty_blocker;
+
+            if (options.analysis->uncertainty) {
+                if (!problem.constraints_.empty()) {
+                    uncertainty_blocker =
+                        "Constrained covariance is not implemented.";
+                }
+                else if (!problem.regularizers_.empty()) {
+                    uncertainty_blocker =
+                        "Regularized covariance is not implemented.";
+                }
+                else if (robust_loss) {
+                    uncertainty_blocker =
+                        "Robust-loss covariance is not implemented.";
+                }
+                else if (active_bound) {
+                    uncertainty_blocker =
+                        "An estimated parameter is at an active bound.";
+                }
+                else if (!result.converged) {
+                    uncertainty_blocker =
+                        "The optimizer did not report convergence.";
+                }
+            }
+
+            if (detail::analyze(
+                analysis,
+                sqrt_weights,
+                *result.residuals,
+                *options.analysis,
+                uncertainty_blocker
+            )) {
+                result.analysis = std::move(analysis);
+            }
+            else {
+                result.analysis_message = std::move(analysis.message);
+            }
+        }
 
         return result;
     }

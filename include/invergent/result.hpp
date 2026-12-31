@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include <invergent/backend.hpp>
+#include <invergent/analysis.hpp>
 
 namespace invergent {
 
@@ -63,6 +64,10 @@ namespace invergent {
 
         // Last recorded minimizer iteration, excluding the initial state.
         std::optional<int> num_iterations;
+
+        // Optional post-solve observation analysis.
+        std::optional<AnalysisResult> analysis;
+        std::string analysis_message;
 
         /**
          * @brief Returns the estimated values of a parameter block.
