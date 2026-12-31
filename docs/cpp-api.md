@@ -35,6 +35,12 @@ This document describes the native C++ API for CPU and CUDA execution.
 | `Loss` | Enum | Robust loss selection |
 | `RobustLoss` | Struct | Robust loss configuration |
 | `ModelOptions` | Struct | Observation weights and loss configuration |
+| `RankMethod` | Enum | Numerical rank analysis method |
+| `AnalysisOptions` | Struct | Optional post-solve analysis configuration |
+| `UncertaintyOptions` | Struct | Noise variance configuration |
+| `SparseJacobian` | Struct | Compressed sparse row observation Jacobian |
+| `AnalysisResult` | Struct | Sensitivity and identifiability diagnostics |
+| `UncertaintyResult` | Struct | Local covariance and uncertainty estimates |
 
 ## Parameters
 
@@ -356,6 +362,7 @@ struct SolverOptions {
 
     Backend backend = Backend::CPU;
     std::optional<NloptOptions> nlopt;
+    std::optional<AnalysisOptions> analysis;
 };
 ```
 
@@ -516,6 +523,9 @@ struct Result {
 
     std::optional<int> num_iterations;
 
+    std::optional<AnalysisResult> analysis;
+    std::string analysis_message;
+
     std::span<const double>
     parameter_block(std::size_t id) const;
 };
@@ -607,6 +617,124 @@ An invalid identifier raises `std::out_of_range`.
 The view remains valid only while the owning result and its
 underlying parameter storage remain valid.
 
+## Parameter Analysis
+
+Post-solve analysis is disabled by default. Enable it for either solve interface:
+
+```cpp
+invergent::SolverOptions options;
+options.analysis.emplace();
+options.analysis->compute_null_space = true;
+options.analysis->uncertainty.emplace();
+```
+
+The analysis runs on the CPU after a usable solution and successful final observation evaluation, regardless of optimizer or execution backend. It does not modify the estimate or the optimization objective.
+
+### Options
+
+```cpp
+enum class RankMethod {
+    DenseSVD,
+    SparseQR
+};
+
+struct UncertaintyOptions {
+    std::optional<double> noise_variance;
+};
+
+struct AnalysisOptions {
+    RankMethod rank_method = RankMethod::DenseSVD;
+    std::optional<double> relative_rank_threshold;
+    std::optional<double> sparse_pivot_threshold;
+    bool compute_null_space = false;
+    std::optional<UncertaintyOptions> uncertainty;
+};
+```
+
+| Option | Meaning |
+| --- | --- |
+| `rank_method` | Eigen dense Jacobi SVD or sparse QR with column permutation |
+| `relative_rank_threshold` | Relative SVD rank threshold, valid only with DenseSVD |
+| `sparse_pivot_threshold` | Absolute sparse QR pivot threshold, valid only with SparseQR |
+| `compute_null_space` | Request an orthonormal null-space basis, valid only with DenseSVD |
+| `uncertainty` | Request local uncertainty estimation |
+| `noise_variance` | Known common observation variance scale; unset estimates it from residuals |
+
+Unset rank thresholds retain Eigen defaults. Explicit thresholds and a supplied noise variance must be finite and strictly positive. Invalid option combinations raise `std::invalid_argument`.
+
+### Observation Jacobians and Sensitivity
+
+The raw observation Jacobian is $J=\partial F/\partial x_f$ at the returned parameters, where $x_f$ contains free coordinates only. The weighted Jacobian is $J_w=W^{1/2}J$. Neither includes robust loss corrections, regularization models, or nonlinear constraint derivatives. Zero-weight observations remain in the returned matrices and contribute zero weighted sensitivity.
+
+Both Jacobians use the following compressed sparse row representation:
+
+```cpp
+struct SparseJacobian {
+    std::size_t rows = 0;
+    std::size_t columns = 0;
+    std::vector<int> row_offsets;
+    std::vector<int> column_indices;
+    std::vector<double> values;
+};
+```
+
+Rows follow observation model registration and output order. Columns follow parameter block and coordinate registration order, excluding fixed indices and equal-bound coordinates. `free_parameter_indices` maps columns to the flattened `Result::parameters` vector.
+
+For row `i`, its stored entries occupy the interval from `row_offsets[i]` to `row_offsets[i + 1]` (exclusive). The column index and value arrays correspond element by element. Matrix dimensions and storage counts must fit the native Ceres compressed row representation.
+
+Raw and weighted sensitivity are the Euclidean norms of the corresponding Jacobian columns. They measure local sensitivity in the original parameter units, not normalized or global sensitivity.
+
+### Rank and Identifiability
+
+Both methods assess numerical rank of the weighted observation Jacobian. Nullity is the number of free coordinates minus rank.
+
+- DenseSVD returns singular values and the condition number for nonempty free-coordinate sets. When rank is less than the number of free coordinates, the condition number is positive infinity.
+- SparseQR reports rank and nullity without singular values, condition number, or an orthonormal null-space basis. Internally it omits rows whose weighted entries are all exactly zero from the decomposition while preserving every row in the returned Jacobians.
+- DenseSVD optionally returns a row-major null-space matrix with dimensions free parameter count by nullity.
+
+Full column rank indicates local first-order identifiability from the weighted observations, not global uniqueness. Rank and nullity depend on parameter units, numerical thresholds, and the estimated point. DenseSVD materializes a dense Jacobian; either method produces dense covariance when requested.
+
+When all parameters are fixed, the Jacobian has zero columns, rank and nullity are zero, requested SVD singular values and null space are empty, and uncertainty is unavailable.
+
+### Uncertainty Estimation
+
+For independent observations with positive weights $w_i$ and variance $\sigma^2/w_i$, the local linearized parameter covariance is
+
+$$
+\operatorname{Cov}(x_f)=\sigma^2(J_w^\mathsf{T}J_w)^{-1}
+$$
+
+If not supplied, the common variance scale is estimated from raw observation residuals:
+
+$$
+\hat{\sigma}^2=\frac{\sum_i w_i r_i^2}{m_+ - n_f}
+$$
+
+where $m_+$ counts positive-weight observations and $n_f$ is the number of free coordinates. Estimating variance requires positive residual degrees of freedom. A known variance scale can be supplied even when residual degrees of freedom are zero, provided the weighted Jacobian has full column rank.
+
+Covariance requires free parameters, full column rank, reported optimizer convergence, and no regularization, robust loss, nonlinear constraints, or active bound on a free coordinate. Non-finite covariance is not returned. Fixed coordinates are excluded rather than assigned an estimated uncertainty.
+
+The covariance and correlation matrices are dense and row-major in free-coordinate order. Variances are covariance diagonal entries; standard errors are their square roots. Correlation is unavailable if any standard error is zero. These are local linearized estimates under the stated statistical assumptions, not confidence intervals or guarantees of exact recovery.
+
+### Analysis Results
+
+| Member | Meaning |
+| --- | --- |
+| `rank_method` | Selected rank analysis method |
+| `free_parameter_indices` | Mapping to flattened result parameters |
+| `raw_jacobian`, `weighted_jacobian` | Observation Jacobians |
+| `raw_sensitivity`, `weighted_sensitivity` | Column norms |
+| `rank`, `nullity` | Optional numerical rank and nullity |
+| `singular_values`, `condition_number` | Optional dense SVD diagnostics |
+| `null_space` | Optional row-major orthonormal basis |
+| `uncertainty` | Optional `UncertaintyResult` |
+| `message` | Decomposition or analysis diagnostic |
+| `uncertainty_message` | Reason requested uncertainty is unavailable |
+
+`UncertaintyResult` contains `noise_variance`, `degrees_of_freedom`, `covariance`, `variances`, `standard_errors`, and optional `correlation`.
+
+`Result::analysis` remains unset if analysis is disabled, the estimate is unusable, final observation evaluation fails, or observation Jacobian evaluation fails. Analysis-specific evaluation and storage failures are reported through `Result::analysis_message`. A decomposition failure may return available Jacobians and sensitivities with rank-related fields unset and `AnalysisResult::message` populated. Unavailable uncertainty does not invalidate the estimate or other analysis results; its reason is reported in `uncertainty_message`. Original model exceptions continue to propagate.
+
 ## Error Handling
 
 | Condition | Behavior |
@@ -617,7 +745,7 @@ underlying parameter storage remain valid.
 | Invalid model or nonlinear constraint registration | `std::invalid_argument` |
 | NLopt with CUDA or incompatible Ceres-specific options | `std::invalid_argument` |
 | Unsupported NLopt algorithm configuration | Native invalid-argument diagnostic |
-| Invalid solver configuration | `std::invalid_argument` |
+| Invalid solver or analysis configuration | `std::invalid_argument` |
 | Problem without registered models | `std::invalid_argument` |
 | Invalid result block identifier | `std::out_of_range` |
 | Model or constraint exception | Original exception is propagated |
@@ -626,6 +754,8 @@ underlying parameter storage remain valid.
 | Solver termination without convergence | Reported through `Result` |
 | Native solver failure | Reported through `Result` |
 | Unsuccessful final model evaluation | Reported through `evaluation_message` |
+| Unsuccessful observation Jacobian evaluation | Reported through `analysis_message` |
+| Unavailable requested uncertainty | Reported through `AnalysisResult::uncertainty_message` |
 
 A failure to converge is not necessarily an exceptional
 condition.
@@ -647,13 +777,3 @@ Models and their captured state must support concurrent
 evaluation when used with multithreaded solvers.
 
 Result storage belongs to the returned result object.
-
-## Planned API Extensions
-
-The following capabilities require additional public contracts
-before implementation:
-
-- Parameter sensitivity and identifiability.
-- Parameter uncertainty estimation.
-
-Exact interfaces for these capabilities are not defined by the current API.

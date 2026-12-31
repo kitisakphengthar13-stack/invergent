@@ -55,8 +55,11 @@ not necessarily require a separate file or class.
 | `include/invergent/problem.hpp` | Problem definition, parameters, model and constraint registration, and differentiation adapters |
 | `include/invergent/solver.hpp` | Solver configuration and public solve interfaces |
 | `include/invergent/result.hpp` | Result representation and parameter block access |
+| `include/invergent/analysis.hpp` | Public analysis options and results |
 | `src/problem.cpp` | Problem validation |
-| `src/solver.cpp` | Backend problem construction, optimization, and result construction |
+| `src/solver.cpp` | Backend problem construction, optimization, result construction, and observation Jacobian evaluation |
+| `src/analysis_internal.hpp` | Internal analysis interface |
+| `src/analysis.cpp` | Sensitivity, rank, null-space, and covariance calculations |
 
 Additional files and modules should be introduced when their
 responsibilities justify independent implementations.
@@ -89,7 +92,10 @@ flowchart TD
     H --> D
     D -->|Yes| E[Evaluate final models]
     D -->|No| F[Return result]
-    E --> F
+    E --> I{Analysis requested and evaluation successful?}
+    I -->|Yes| J[Evaluate observation Jacobian and analyze]
+    I -->|No| F
+    J --> F
 ```
 
 Each solve constructs a native problem using independent working parameter
@@ -117,8 +123,7 @@ Ceres remains the default optimizer and also provides objective and derivative e
 Eigen provides CPU linear algebra and matrix decomposition
 capabilities, primarily through Ceres.
 
-Direct Eigen integration may be used for numerical diagnostics
-and parameter analysis when required.
+Direct Eigen integration provides post-solve parameter analysis through dense Jacobi SVD and sparse QR. Analysis runs on the CPU independently of the optimization backend.
 
 ### NLopt
 
@@ -171,8 +176,9 @@ residuals and optimization objectives.
 Convergence, solution usability, target satisfaction, and
 parameter identifiability are separate numerical concepts.
 
-Parameter sensitivity and uncertainty analysis are planned
-extensions of the diagnostics responsibilities.
+Optional post-solve analysis evaluates only observation models at the returned parameters through a separate Ceres problem. It preserves the optimizer's free-coordinate mapping, excludes regularization and nonlinear constraints, and disables robust loss and weighting for the raw Jacobian. The weighted Jacobian is derived using observation weights.
+
+The analysis implementation computes column norms, numerical rank, and optional uncertainty using Eigen. Both Jacobians retain compressed sparse row storage; dense SVD materializes a dense matrix, while sparse QR retains sparsity during rank estimation. Requested covariance matrices are dense. Analysis diagnostics are distinct from optimization and final observation diagnostics.
 
 Ceres execution diagnostics include the requested backend, native linear solver, linear algebra library, iteration count, and timing statistics. NLopt diagnostics include the requested algorithm, native termination code, objective evaluation count, optimization duration, and nonlinear constraint results. Unavailable diagnostics remain unset.
 

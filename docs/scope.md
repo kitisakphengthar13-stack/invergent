@@ -68,8 +68,9 @@ observed data under the specified model and constraints.
 - Residuals and objective values.
 - Convergence and termination diagnostics.
 - Target satisfaction within specified tolerances.
-- Parameter sensitivity and identifiability analysis.
-- Parameter uncertainty estimation.
+- Observation Jacobians and parameter sensitivity.
+- Local identifiability analysis through numerical rank and optional null-space estimation.
+- Local parameter uncertainty estimation for supported weighted least-squares problems.
 
 ### Computational Execution
 
@@ -110,8 +111,9 @@ Parameter estimates depend on the forward model, observations,
 initial values, constraints, numerical conditioning, and the
 selected optimization method.
 
-Identifiability and uncertainty assessments depend on their
-underlying mathematical and statistical assumptions.
+Identifiability diagnostics describe the local weighted observation Jacobian at the returned parameters, not global uniqueness. Regularization, robust loss, and nonlinear constraints do not contribute to this data-only Jacobian.
+
+Uncertainty uses a local linearized covariance model for independent observations with variance inversely proportional to their positive weights. Covariance is unavailable for rank-deficient problems, nonconverged estimates, active bounds on free coordinates, nonlinear constraints, regularization, and robust loss. Estimating noise variance from residuals also requires positive residual degrees of freedom.
 
 CUDA acceleration is limited to supported operations and does
 not guarantee improved performance for every problem.

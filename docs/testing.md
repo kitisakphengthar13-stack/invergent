@@ -9,6 +9,7 @@ numerical validation, and performance evaluation.
 | --- | --- |
 | `tests/cpp/dependencies.cpp` | External dependency verification. |
 | `tests/cpp/inversion.cpp` | C++ API and numerical correctness. |
+| `tests/cpp/analysis.cpp` | Post-solve sensitivity, identifiability, and uncertainty analysis. |
 | `tests/python/` | Python bindings and integration testing. |
 | `benchmarks/` | Computational performance evaluation. |
 
@@ -78,6 +79,20 @@ The following problem categories must be covered:
 - Rank-deficient and poorly conditioned problems.
 
 Tests must distinguish numerical convergence from exact target recovery.
+
+## Parameter Analysis Testing
+
+The analysis tests cover:
+
+- Disabled-by-default analysis and observation Jacobian ordering.
+- Raw and weighted Jacobians, column sensitivities, and zero weights.
+- Dense SVD and sparse QR rank and covariance calculations.
+- Rank deficiency, null-space directions, and fixed or reordered coordinates.
+- Estimated noise variance and insufficient residual degrees of freedom.
+- Observation-only analysis in problems with regularization, robust loss, or nonlinear constraints; unavailable covariance in these cases and at active bounds.
+- Automatic, numerical, and analytical differentiation, including derivative-free NLopt optimization.
+- Invalid analysis options, callback exceptions, and Jacobian evaluation failure diagnostics.
+- Post-solve analysis after CUDA optimization in CUDA-enabled builds.
 
 ## Error and Boundary Testing
 
@@ -208,6 +223,19 @@ The Phase 7 source commit `401ce0c` adds 20 C++ test cases for NLopt optimizatio
 | CUDA Release | 76/76 |
 
 These results establish the tested capabilities, not exhaustive validation of every NLopt algorithm or algorithm-specific option. The benchmark reference results above remain measurements from Phase 4; no Phase 7 performance measurements are claimed.
+
+## Phase 8 Validation
+
+Phase 8 adds 19 analysis tests to CPU builds and 20 to CUDA-enabled builds. At source commit `e862b3b`, all four configurations passed on the development machine as reported by the project author:
+
+| Configuration | CTest result |
+| --- | ---: |
+| CPU Debug | 89/89 |
+| CPU Release | 89/89 |
+| CUDA Debug | 96/96 |
+| CUDA Release | 96/96 |
+
+These results cover the implemented analysis cases, not exhaustive statistical validation. The benchmark reference results remain from Phase 4; no Phase 8 performance measurements are claimed.
 
 ## Validation Matrix
 

@@ -29,6 +29,8 @@ The initial Python package will expose the following objects.
 | `Loss` | Robust loss selection. |
 | `RobustLoss` | Robust loss configuration. |
 | `ModelOptions` | Model weights and loss configuration. |
+| `RankMethod`, `AnalysisOptions`, `UncertaintyOptions` | Planned exposure of native post-solve analysis configuration. |
+| `SparseJacobian`, `AnalysisResult`, `UncertaintyResult` | Planned exposure of native analysis results. |
 
 ## Direct Interface
 
@@ -131,6 +133,7 @@ The Python interface preserves the native solver options:
 - `gradient_tolerance`
 - `target_tolerances`
 - `nlopt`
+- `analysis`
 
 Unspecified options retain their native defaults, subject to the C++ validation contract. NLopt selection is explicit and requires an applicable stopping criterion when free coordinates exist. The native Ceres-specific options are not interchangeable with NLopt stopping settings.
 
@@ -166,12 +169,16 @@ The Python result exposes:
 - `num_objective_evaluations`
 - `constraint_values`
 - `constraints_met`
+- `analysis`
+- `analysis_message`
 - `parameter_block(id)`
 
 Result values and termination semantics remain consistent with the
 C++ API.
 
 Solver convergence does not imply exact target recovery.
+
+The planned bindings will expose the native analysis options, sparse Jacobian representation, free-parameter indices, optional diagnostics, and uncertainty results without recomputing them in Python. The concrete Python array and sparse-matrix representation will be defined during binding implementation.
 
 ## Memory Ownership and Threading
 
@@ -205,7 +212,7 @@ Python bindings must be tested for:
 - Shared parameter blocks, bounds, and fixed parameters.
 - NLopt optimization and nonlinear constraint callbacks, including result diagnostics.
 - Numerical differentiation.
-- Numerical consistency with equivalent C++ problems.
+- Numerical consistency with equivalent C++ problems, including optional analysis results and unavailable uncertainty diagnostics.
 - Invalid inputs and callback outputs.
 - Exception propagation.
 - Array ownership and object lifetime.

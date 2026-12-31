@@ -20,6 +20,8 @@ NLopt optimization is CPU-only, even in a CUDA-enabled build. Selecting both NLo
 
 Data transfers required by the linear solver are managed by Ceres.
 
+Optional post-solve sensitivity, identifiability, and uncertainty analysis runs on the CPU through Ceres observation Jacobian evaluation and Eigen decompositions, including when CUDA is selected for optimization.
+
 ## Linear Solvers
 
 The following configurations define the initial CPU and CUDA support.

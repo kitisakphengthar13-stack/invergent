@@ -103,7 +103,7 @@ executing CUDA-enabled binaries.
 | `dependency_tests` | External dependency verification. |
 | `invergent_tests` | Invergent core verification. |
 
-The `invergent` target links `Ceres::ceres` and `NLopt::nlopt` publicly. Both are required in CPU and CUDA builds because the public C++ API exposes their types or templates. NLopt itself runs on the CPU.
+The `invergent` target links `Ceres::ceres` and `NLopt::nlopt` publicly. Both are required in CPU and CUDA builds because the public C++ API exposes their types or templates. NLopt itself runs on the CPU. `Eigen3::Eigen` is linked privately for the post-solve analysis implementation.
 
 The library can be consumed as a CMake subproject when the parent
 project provides the required dependencies. With vcpkg manifest mode,
