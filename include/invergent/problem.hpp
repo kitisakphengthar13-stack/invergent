@@ -219,7 +219,7 @@ namespace invergent {
                         }
                     }
 
-                    // Each Jacobian row has the same weight as its residual.
+                    // Scale each Jacobian row by the square root of its weight.
                     if (!sqrt_weights_.empty()) {
                         for (std::size_t i = 0;
                             i < jacobian_blocks.size(); ++i) {
@@ -262,7 +262,7 @@ namespace invergent {
      * @brief Defines an inverse problem using parameter and residual blocks.
      *
      * Owns parameter definitions, observation models, regularization
-     * models and their objective configurations.
+     * models, nonlinear constraints, and their configurations.
      */
     class Problem {
     public:
@@ -321,7 +321,7 @@ namespace invergent {
         /**
          * @brief Registers a nonlinear equality constraint.
          *
-         * The model produces constraint values h(x) = 0.
+         * The callback evaluates h(x). The constraint requires h(x) = 0.
          * Each tolerance corresponds to one output component.
          */
         template<Diff Method = Diff::Automatic, typename Model>
@@ -341,7 +341,7 @@ namespace invergent {
         /**
          * @brief Registers a nonlinear inequality constraint.
          *
-         * The model produces constraint values g(x) <= 0.
+         * The callback evaluates g(x). The constraint requires g(x) <= 0.
          * Each tolerance corresponds to one output component.
          */
         template<Diff Method = Diff::Automatic, typename Model>

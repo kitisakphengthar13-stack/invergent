@@ -1034,7 +1034,6 @@ namespace invergent {
             }
         }
 
-        // This is the only native solver invocation used by both public APIs.
         ceres::Solve(settings, &native, &summary);
 
         // Re-throw original user callback exceptions outside the native solver.

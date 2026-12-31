@@ -13,7 +13,7 @@ namespace invergent {
     };
 
     struct UncertaintyOptions {
-        // Observation variance is noise_variance / weight.
+        // Variance for positive-weight observations: noise_variance / weight.
         // Unset: estimate the common variance from weighted residuals.
         std::optional<double> noise_variance;
     };

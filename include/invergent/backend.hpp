@@ -24,7 +24,7 @@ namespace invergent {
         // Unset when device enumeration is unavailable or fails.
         std::optional<int> device_count;
 
-        // Empty when runtime device enumeration succeeds.
+        // Diagnostic when CUDA is unavailable.
         std::string error;
 
         [[nodiscard]] bool available() const noexcept {

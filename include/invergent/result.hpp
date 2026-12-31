@@ -32,9 +32,10 @@ namespace invergent {
         std::string message;
         std::string evaluation_message;
 
-        // Requested NLopt algorithm and native termination code.
-        // Unset when NLopt optimization is not selected or invoked.
+        // Requested NLopt algorithm.
         std::optional<std::string> requested_nlopt_algorithm;
+
+        // Native termination code, when NLopt is invoked.
         std::optional<int> nlopt_result_code;
 
         // Native objective evaluation count.
