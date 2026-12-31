@@ -6,8 +6,8 @@ Invergent is a C++ library for solving numerical inverse problems
 and estimating unknown parameters from mathematical models and
 observed data.
 
-The library is domain-independent and designed to support both
-small and large-scale inverse problems.
+Forward models are provided by the caller and are not restricted to a
+particular application domain.
 
 ## Mathematical Formulation
 
@@ -84,7 +84,7 @@ observed data under the specified model and constraints.
 ### Language Interfaces
 
 - Native C++ API.
-- Python bindings exposing the C++ implementation.
+- Python bindings exposing the C++ implementation (planned).
 
 ## Design Constraints
 

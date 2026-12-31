@@ -2,13 +2,10 @@
 
 ## Overview
 
-This document defines the planned Python bindings to the native C++
-library through pybind11. The bindings are not yet implemented.
-Problem validation, differentiation, optimization, and result evaluation
-remain responsibilities of the C++ implementation.
-
-The Python interface follows the numerical contract defined in
-[cpp-api.md](cpp-api.md) while using Python conventions.
+This document specifies the planned pybind11 bindings. The Python API
+and examples are not yet implemented. Problem validation, differentiation,
+optimization, and result evaluation remain in the C++ implementation.
+The bindings follow the numerical contract in [cpp-api.md](cpp-api.md).
 
 ## Public Interface
 
@@ -94,7 +91,9 @@ Parameter identifiers and model registration order follow the C++ API.
 Input dimensions must match the problem definition. Invalid dimensions
 must be reported rather than silently reshaped or truncated.
 
-NumPy is a runtime dependency of the Python package.
+NumPy will be a runtime dependency of the Python package. See
+[Building Invergent](build.md#distribution-strategy-planned) for the
+planned installation and dependency configuration.
 
 ## Forward Models and Differentiation
 

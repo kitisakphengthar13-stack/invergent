@@ -10,9 +10,6 @@ CPU execution remains the default and reference implementation.
 
 ## Execution Model
 
-CPU and CUDA execution share the same problem definition, differentiation,
-optimization workflow, and result representation.
-
 CUDA accelerates the linear solver through
 Ceres Solver. Model evaluation and Jacobian computation remain on the CPU.
 
@@ -64,14 +61,12 @@ convergence, or a more accurate solution.
 CUDA support is controlled by the CMake option
 `INVERGENT_ENABLE_CUDA`, which is disabled by default.
 
-The CUDA configuration requires:
+Building with CUDA support requires the NVIDIA CUDA Toolkit, NVIDIA
+cuDSS, and Ceres built with CUDA and cuDSS support. CUDA execution
+requires a compatible GPU, driver, and runtime libraries.
 
-- NVIDIA CUDA Toolkit
-- NVIDIA cuDSS
-- Ceres Solver built with CUDA and cuDSS support
-- A compatible NVIDIA GPU and driver for CUDA execution
-
-CPU-only builds must not require CUDA runtime libraries.
+CPU-only builds do not require CUDA runtime libraries. See
+[Building Invergent](build.md) for the planned binary distribution.
 
 ## Diagnostics
 
@@ -100,8 +95,6 @@ The initial CUDA implementation does not include:
 - GPU-based automatic or numerical differentiation.
 - GPU-resident public parameter and result interfaces.
 - Multi-GPU execution.
-
-Additional CUDA capabilities require separate design and validation.
 
 ## Validation
 

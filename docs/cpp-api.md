@@ -131,8 +131,6 @@ and target observations.
 - Target observations must be finite and non-empty.
 - The number of target values determines the model output size.
 
-Parameter blocks that are not referenced by any observation or regularization model do not contribute to the objective.
-
 ### Nonlinear Constraints
 
 `add_equality_constraint()` registers a vector-valued function $h(x)=0$. `add_inequality_constraint()` registers a vector-valued function $g(x)\leq 0$. The tolerance vector determines the output dimension and must be non-empty, finite, and non-negative. Parameter block registration and differentiation follow the structured model contract.

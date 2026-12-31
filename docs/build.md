@@ -27,8 +27,9 @@ Dependencies are managed through vcpkg manifest mode.
 
 The Ceres overlay port in `ports/ceres/` provides the required
 Ceres configuration, including optional CUDA and cuDSS support.
-The listed versions are the versions requested by CMake; the overlay
-pins a specific Ceres development revision.
+CMake requires Ceres 2.3 and, for CUDA builds, cuDSS 1.0.0. The overlay
+pins the Ceres source revision. See [Third-Party Notices](../THIRD_PARTY_NOTICES.md)
+for dependency licenses.
 
 ## Build Options
 
@@ -91,7 +92,9 @@ cmake --build out/build/x64-cuda-debug
 ```
 
 The CUDA and cuDSS runtime libraries must be discoverable when
-executing CUDA-enabled binaries.
+executing CUDA-enabled binaries. Local configure and test presets may
+provide the required PATH. Running an executable directly requires the
+same runtime directories in the current environment.
 
 ## CMake Targets
 
@@ -138,21 +141,19 @@ See [testing.md](testing.md) for validation requirements.
 `INVERGENT_BUILD_PYTHON` currently configures the Python and pybind11
 dependencies.
 
-The Python extension target, package configuration, installation
-rules, and wheel generation are pending implementation.
+The Python extension, installation rules, and wheel generation are not
+implemented. A native CMake installation package is also pending.
 
 ## Distribution Strategy (Planned)
 
-Binary distribution is planned for Phase 10, after the Phase 9 Python
-bindings have been implemented and verified. The existing native build
-configuration remains unchanged.
+Binary distribution is planned after the Python bindings are implemented
+and tested.
 
 - Build separate CPU-only and CUDA-enabled Python wheels. Installing
   CUDA runtime packages does not enable CUDA in a CPU-only binary.
-- Bundle the Ceres and NLopt native dependencies and their required
-  redistributable transitive libraries with each wheel. Preserve the
-  pinned Ceres source revision and determine the actual dynamic
-  dependencies from the final extension binaries.
+- Bundle Ceres, NLopt, and their required redistributable native
+  dependencies. Preserve the pinned Ceres revision and inspect the
+  final binaries for dynamic and statically linked dependencies.
 - Eigen and pybind11 are compiled through their header interfaces and
   do not require separate end-user installation.
 - Declare NumPy as a Python runtime dependency. For the CUDA wheel,
@@ -176,21 +177,19 @@ configuration remains unchanged.
   libraries, and the full CUDA Toolkit from Python runtime packages.
   A compatible NVIDIA driver remains a system requirement for CUDA
   execution; required MSVC runtime components must be accounted for.
-- Preserve third-party copyright notices, license terms, and applicable
-  redistribution requirements. Review the
-  [CUDA 13.5 license](https://docs.nvidia.com/cuda/archive/13.5.0/eula/index.html)
-  and [cuDSS 1.0 license](https://docs.nvidia.com/cuda/cudss/1.0.0/license.html).
-  The Invergent MIT license does not relicense third-party components.
+- Verify third-party licenses against the resolved dependency versions
+  and linkage. Include required notices, license texts, and source or
+  relinking materials where applicable. Review the LGPL components in
+  the dependency chain and the NVIDIA redistribution conditions listed
+  in [Third-Party Notices](../THIRD_PARTY_NOTICES.md).
 
 Validate the installed CPU and CUDA wheels in isolated environments
 without a native development toolchain or separately installed CUDA
 Toolkit or cuDSS. Verify dependency installation, import, numerical
 correctness, and CUDA operation with a compatible driver.
 
-The current C++ source-build dependency requirements are unchanged.
 Generated binaries and third-party runtime libraries belong in release
-artifacts, not the source repository. This strategy does not establish
-that a wheel or an installable native distribution exists yet.
+artifacts, not the source repository.
 
 ## Benchmarks
 

@@ -10,7 +10,7 @@ numerical validation, and performance evaluation.
 | `tests/cpp/dependencies.cpp` | External dependency verification. |
 | `tests/cpp/inversion.cpp` | C++ API and numerical correctness. |
 | `tests/cpp/analysis.cpp` | Post-solve sensitivity, identifiability, and uncertainty analysis. |
-| `tests/python/` | Python bindings and integration testing. |
+| Python tests (planned) | Python bindings and integration testing. |
 | `benchmarks/` | Computational performance evaluation. |
 
 C++ tests use GoogleTest and are executed through CTest.
@@ -217,7 +217,7 @@ GPU execution was independently verified using NVIDIA Nsight Systems. Peak memor
 
 ## Phase 7 Validation
 
-The Phase 7 source commit `401ce0c` adds 20 C++ test cases for NLopt optimization and nonlinear constraints. All four configurations passed on the development machine as reported by the project author:
+The Phase 7 source commit `401ce0c` adds 20 C++ test cases for NLopt optimization and nonlinear constraints. Recorded results on the development machine:
 
 | Configuration | CTest result |
 | --- | ---: |
@@ -247,7 +247,7 @@ The core verification commit `a613487` expands the existing C++ tests without ch
 
 It adds 11 inversion tests on all configurations and 11 analysis tests on CPU-only builds (12 on CUDA-enabled builds), and strengthens existing numerical and exception assertions.
 
-All four configurations passed on the development machine as reported by the project author:
+Recorded results on the development machine:
 
 | Configuration | Dependency tests | Inversion tests | Analysis tests | CTest result |
 | --- | ---: | ---: | ---: | ---: |
@@ -260,7 +260,7 @@ The expanded suite covers normal execution, invalid inputs, numerical boundaries
 
 ### Performance Regression
 
-The project author supplied benchmark JSON results recorded on 2026-12-31 after the expanded core verification, using the CUDA-enabled Release executable with Google Benchmark 1.10.0. The benchmark source is unchanged from Phase 4. NLopt and post-solve analysis are disabled in these workloads.
+Benchmark results recorded on 2026-12-31 use the CUDA-enabled Release executable with Google Benchmark 1.10.0. The benchmark source is unchanged from Phase 4. NLopt and post-solve analysis are disabled in these workloads.
 
 The full run covered 16 cases with five repetitions each. The following tables compare median end-to-end solve times against the Phase 4 reference. Positive changes indicate increased solve time.
 
@@ -284,7 +284,7 @@ The full run covered 16 cases with five repetitions each. The following tables c
 
 All 80 benchmark repetitions completed without reported numerical validation errors. The maximum absolute parameter error was 1.403e-13. All repetitions reported four solver iterations and four linear solves.
 
-#### Targeted Recheck
+#### Repeat Measurements
 
 The two cases with the largest observed increases were repeated five times using the same executable.
 
@@ -299,7 +299,7 @@ The recheck indicates substantial run-to-run variation. The model adapter has ad
 
 ### Baseline Status
 
-Functional and numerical baseline verification passed on all four configurations. The performance review is accepted for progression to Phase 9: no production-code changes are required by the observed results. This closes the native core baseline verification, not all future performance validation. Python bindings and distribution validation remain planned.
+Native baseline verification is complete for the four tested CPU and CUDA configurations. The recorded performance differences do not establish a regression requiring a source-code change. Python binding and binary distribution validation are pending.
 
 ## Validation Matrix
 

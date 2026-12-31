@@ -61,9 +61,6 @@ not necessarily require a separate file or class.
 | `src/analysis_internal.hpp` | Internal analysis interface |
 | `src/analysis.cpp` | Sensitivity, rank, null-space, and covariance calculations |
 
-Additional files and modules should be introduced when their
-responsibilities justify independent implementations.
-
 ## Problem Representation
 
 A problem consists of parameter blocks, observation model blocks, regularization blocks, and nonlinear constraint blocks.
@@ -116,7 +113,7 @@ Invergent converts forward model outputs into residuals and
 maps its problem representation to native Ceres parameter
 and residual blocks.
 
-Ceres remains the default optimizer and also provides objective and derivative evaluation for NLopt. No general backend abstraction is used.
+Ceres is the default optimizer and also evaluates the objective and its derivatives for NLopt.
 
 ### Eigen
 
@@ -219,9 +216,9 @@ Python integration is specified in [python-api.md](python-api.md).
 | GoogleTest | C++ correctness verification |
 | Google Benchmark | Performance measurement |
 
-Transitive dependencies remain the responsibility of their
-respective upstream libraries unless directly required by
-Invergent.
+The dependency manifests and build configuration define the source-build
+dependencies. See [Third-Party Notices](../THIRD_PARTY_NOTICES.md) for
+license information.
 
 ## Design Constraints
 
