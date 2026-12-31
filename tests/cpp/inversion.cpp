@@ -248,7 +248,7 @@ TEST(Inversion, PreservesModelException) {
         };
 
     EXPECT_THROW(
-        invergent::solve(model, { 3.0 }, { .initial = { 1.0 } }),
+        (void)invergent::solve(model, { 3.0 }, { .initial = { 1.0 } }),
         std::logic_error
     );
 }
@@ -314,7 +314,7 @@ TEST(Inversion, ResultOrdering) {
     }
 
     EXPECT_FALSE(result.target_met.has_value());
-    EXPECT_THROW(result.parameter_block(2), std::out_of_range);
+    EXPECT_THROW((void)result.parameter_block(2), std::out_of_range);
 }
 
 TEST(Inversion, AllParametersFixed) {
@@ -643,7 +643,7 @@ TEST(Inversion, EmptyProblem) {
     invergent::Problem problem;
 
     EXPECT_THROW(
-        invergent::solve(problem),
+        (void)invergent::solve(problem),
         std::invalid_argument
     );
 }
@@ -655,7 +655,7 @@ TEST(Inversion, InvalidSolverConfiguration) {
         };
 
     EXPECT_THROW(
-        invergent::solve(
+        (void)invergent::solve(
             model,
             { 3.0 },
             { .initial = { 1.0 } },
@@ -665,7 +665,7 @@ TEST(Inversion, InvalidSolverConfiguration) {
     );
 
     EXPECT_THROW(
-        invergent::solve(
+        (void)invergent::solve(
             model,
             { 3.0 },
             { .initial = { 1.0 } },
@@ -675,7 +675,7 @@ TEST(Inversion, InvalidSolverConfiguration) {
     );
 
     EXPECT_THROW(
-        invergent::solve(
+        (void)invergent::solve(
             model,
             { 3.0 },
             { .initial = { 1.0 } },
@@ -685,7 +685,7 @@ TEST(Inversion, InvalidSolverConfiguration) {
     );
 
     EXPECT_THROW(
-        invergent::solve(
+        (void)invergent::solve(
             model,
             { 3.0 },
             { .initial = { 1.0 } },
@@ -782,7 +782,7 @@ TEST(Inversion, FinalEvaluationPreservesException) {
         };
 
     EXPECT_THROW(
-        invergent::solve(
+        (void)invergent::solve(
             model,
             { 3.0 },
             {
@@ -839,7 +839,7 @@ TEST(Inversion, CudaBackendUnavailable) {
 
 #ifdef INVERGENT_ENABLE_CUDA
         EXPECT_THROW(
-            invergent::solve(
+            (void)invergent::solve(
                 model,
                 { 3.0 },
                 { .initial = { 0.0 } },
@@ -849,7 +849,7 @@ TEST(Inversion, CudaBackendUnavailable) {
         );
 #else
         EXPECT_THROW(
-            invergent::solve(
+            (void)invergent::solve(
                 model,
                 { 3.0 },
                 { .initial = { 0.0 } },
@@ -1121,7 +1121,7 @@ TEST(Inversion, CudaPreservesModelException) {
             };
 
         try {
-            invergent::solve(
+            (void)invergent::solve(
                 model,
                 { 3.0 },
                 { .initial = { 1.0 } },

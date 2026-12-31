@@ -707,7 +707,7 @@ TEST(Analysis, PreservesAnalysisException) {
         };
 
     EXPECT_THROW(
-        solve<Diff::Analytical>(
+        (void)solve<Diff::Analytical>(
             model,
             { 3.0 },
             {
@@ -766,7 +766,7 @@ TEST(Analysis, InvalidOptions) {
     options.analysis->relative_rank_threshold = -1.0;
 
     EXPECT_THROW(
-        solve(model, { 3.0 }, { .initial = { 1.0 } }, options),
+        (void)solve(model, { 3.0 }, { .initial = { 1.0 } }, options),
         std::invalid_argument
     );
 
@@ -776,7 +776,7 @@ TEST(Analysis, InvalidOptions) {
     options.analysis->compute_null_space = true;
 
     EXPECT_THROW(
-        solve(model, { 3.0 }, { .initial = { 1.0 } }, options),
+        (void)solve(model, { 3.0 }, { .initial = { 1.0 } }, options),
         std::invalid_argument
     );
 
@@ -786,7 +786,7 @@ TEST(Analysis, InvalidOptions) {
     };
 
     EXPECT_THROW(
-        solve(model, { 3.0 }, { .initial = { 1.0 } }, options),
+        (void)solve(model, { 3.0 }, { .initial = { 1.0 } }, options),
         std::invalid_argument
     );
 }
