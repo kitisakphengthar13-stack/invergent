@@ -1151,6 +1151,49 @@ TEST(Analysis, CovarianceCoordinateOrdering) {
     }
 }
 
+TEST(Analysis, NonlinearCovariance) {
+    for (const auto method : { RankMethod::DenseSVD, RankMethod::SparseQR }) {
+        SCOPED_TRACE(static_cast<int>(method));
+        SolverOptions options;
+        options.function_tolerance = 1e-12;
+        options.parameter_tolerance = 1e-12;
+        options.gradient_tolerance = 1e-12;
+        options.analysis.emplace();
+        options.analysis->rank_method = method;
+        options.analysis->uncertainty = UncertaintyOptions{ .noise_variance = 2.0 };
+
+        const auto result = solve(
+            [](auto p, auto y) {
+                y[0] = p[0] * p[0] + p[1];
+                y[1] = p[1];
+                y[2] = p[0] * p[0] - p[1];
+                return true;
+            },
+            { 7.0, 3.0, 1.0 }, { .initial = { 1.0, 1.0 } },
+            options, { .weights = { 1.0, 2.0, 3.0 } }
+        );
+
+        ASSERT_TRUE(result.solution_usable) << result.message;
+        ASSERT_TRUE(result.converged) << result.message;
+        ASSERT_EQ(result.parameters.size(), 2u);
+        EXPECT_NEAR(result.parameters[0], 2.0, 1e-9);
+        EXPECT_NEAR(result.parameters[1], 3.0, 1e-9);
+        ASSERT_TRUE(result.analysis) << result.analysis_message;
+        const auto& analysis = *result.analysis;
+        EXPECT_EQ(analysis.rank, 2u);
+        expect_jacobian(analysis.raw_jacobian, 3, 2, { 4, 1, 0, 1, 4, -1 }, 1e-8);
+        ASSERT_TRUE(analysis.uncertainty) << analysis.uncertainty_message;
+
+        // At the solution, J^T W J = [64, -8; -8, 6].
+        const std::vector<double> expected{ 0.0375, 0.05, 0.05, 0.4 };
+        const auto& covariance = analysis.uncertainty->covariance;
+        ASSERT_EQ(covariance.size(), expected.size());
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            EXPECT_NEAR(covariance[i], expected[i], 1e-9);
+        }
+    }
+}
+
 TEST(Analysis, WeightedEstimatedVarianceAndInactiveBounds) {
     for (const auto method : { RankMethod::DenseSVD, RankMethod::SparseQR }) {
         SCOPED_TRACE(static_cast<int>(method));
@@ -1182,6 +1225,45 @@ TEST(Analysis, WeightedEstimatedVarianceAndInactiveBounds) {
         EXPECT_NEAR(uncertainty.covariance[0], 0.75, 1e-10);
         ASSERT_EQ(uncertainty.standard_errors.size(), 1u);
         EXPECT_NEAR(uncertainty.standard_errors[0], std::sqrt(0.75), 1e-10);
+    }
+}
+
+TEST(Analysis, NearBoundUncertaintyAvailable) {
+    for (const auto method : { RankMethod::DenseSVD, RankMethod::SparseQR }) {
+        SCOPED_TRACE(static_cast<int>(method));
+        SolverOptions options;
+        options.function_tolerance = 1e-12;
+        options.parameter_tolerance = 1e-12;
+        options.gradient_tolerance = 1e-12;
+        options.analysis.emplace();
+        options.analysis->rank_method = method;
+        options.analysis->uncertainty = UncertaintyOptions{ .noise_variance = 1.0 };
+
+        for (const double target : { 1e-8, 1.0 - 1e-8 }) {
+            SCOPED_TRACE(target);
+            const auto result = solve(
+                [](auto p, auto y) {
+                    y[0] = p[0];
+                    return true;
+                },
+                { target },
+                { .initial = { 0.5 }, .lower = { 0.0 }, .upper = { 1.0 } },
+                options
+            );
+
+            ASSERT_TRUE(result.solution_usable) << result.message;
+            ASSERT_TRUE(result.converged) << result.message;
+            ASSERT_EQ(result.parameters.size(), 1u);
+            EXPECT_NEAR(result.parameters[0], target, 1e-10);
+            EXPECT_GT(result.parameters[0], 0.0);
+            EXPECT_LT(result.parameters[0], 1.0);
+            ASSERT_TRUE(result.analysis) << result.analysis_message;
+            const auto& analysis = *result.analysis;
+            EXPECT_EQ(analysis.rank, 1u);
+            ASSERT_TRUE(analysis.uncertainty) << analysis.uncertainty_message;
+            ASSERT_EQ(analysis.uncertainty->covariance.size(), 1u);
+            EXPECT_NEAR(analysis.uncertainty->covariance[0], 1.0, 1e-10);
+        }
     }
 }
 
