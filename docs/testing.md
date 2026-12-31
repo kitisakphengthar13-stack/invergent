@@ -239,7 +239,7 @@ Phase 8 adds 19 analysis tests to CPU builds and 20 to CUDA-enabled builds. At s
 | CUDA Debug | 96/96 |
 | CUDA Release | 96/96 |
 
-These results cover the implemented analysis cases, not exhaustive statistical validation. The benchmark reference results remain from Phase 4; no Phase 8 performance measurements are claimed.
+These results cover the implemented analysis cases, not exhaustive statistical validation. Subsequent performance measurements are recorded under Core Baseline Verification.
 
 ## Core Baseline Verification
 
@@ -258,7 +258,48 @@ All four configurations passed on the development machine as reported by the pro
 
 The expanded suite covers normal execution, invalid inputs, numerical boundaries, callback failures, model ownership, and integration across the supported execution and analysis paths. Test counts are not a measurement of line or branch coverage, and no exhaustive validation of all native algorithms or option combinations is claimed.
 
-Functional and numerical baseline verification passed. Performance regression measurements against the Phase 4 reference results remain pending. Python bindings and their tests remain planned.
+### Performance Regression
+
+The project author supplied benchmark JSON results recorded on 2026-12-31 after the expanded core verification, using the CUDA-enabled Release executable with Google Benchmark 1.10.0. The benchmark source is unchanged from Phase 4. NLopt and post-solve analysis are disabled in these workloads.
+
+The full run covered 16 cases with five repetitions each. The following tables compare median end-to-end solve times against the Phase 4 reference. Positive changes indicate increased solve time.
+
+#### Dense QR
+
+| Parameters | Phase 4 CPU (ms) | Phase 8 CPU (ms) | CPU change | Phase 4 CUDA (ms) | Phase 8 CUDA (ms) | CUDA change |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 0.356 | 0.368 | +3.39% | 6.471 | 7.590 | +17.29% |
+| 128 | 5.725 | 5.757 | +0.56% | 18.788 | 19.547 | +4.04% |
+| 512 | 253.905 | 260.970 | +2.78% | 107.369 | 111.266 | +3.63% |
+| 1024 | 2108.716 | 2123.569 | +0.70% | 633.418 | 658.717 | +3.99% |
+
+#### Sparse Normal Cholesky
+
+| Parameters | Phase 4 CPU (ms) | Phase 8 CPU (ms) | CPU change | Phase 4 CUDA (ms) | Phase 8 CUDA (ms) | CUDA change |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 0.779 | 0.751 | -3.61% | 13.120 | 13.006 | -0.87% |
+| 1024 | 8.387 | 8.556 | +2.02% | 25.164 | 24.837 | -1.30% |
+| 4096 | 36.701 | 63.380 | +72.69% | 70.336 | 69.817 | -0.74% |
+| 16384 | 236.230 | 241.407 | +2.19% | 287.720 | 278.852 | -3.08% |
+
+All 80 benchmark repetitions completed without reported numerical validation errors. The maximum absolute parameter error was 1.403e-13. All repetitions reported four solver iterations and four linear solves.
+
+#### Targeted Recheck
+
+The two cases with the largest observed increases were repeated five times using the same executable.
+
+| Case | Phase 4 (ms) | Initial run (ms) | Recheck (ms) | Recheck change |
+| --- | ---: | ---: | ---: | ---: |
+| Dense QR CUDA, 32 parameters | 6.471 | 7.590 | 6.985 | +7.94% |
+| Sparse CPU, 4096 parameters | 36.701 | 63.380 | 38.517 | +4.95% |
+
+The coefficient of variation for Sparse CPU at 4096 parameters decreased from 24.75% to 8.01%. All ten recheck repetitions completed without numerical validation errors, with four solver iterations and four linear solves each.
+
+The recheck indicates substantial run-to-run variation. The model adapter has additional work for incomplete-output detection and optional observation weighting compared with Phase 4, but its individual performance cost has not been isolated. System telemetry and interleaved Phase 4 and Phase 8 measurements are unavailable. No fixed regression acceptance threshold was established before measurement, so these results do not prove that performance is unchanged or establish a definitive cause for the differences.
+
+### Baseline Status
+
+Functional and numerical baseline verification passed on all four configurations. The performance review is accepted for progression to Phase 9: no production-code changes are required by the observed results. This closes the native core baseline verification, not all future performance validation. Python bindings and distribution validation remain planned.
 
 ## Validation Matrix
 

@@ -141,6 +141,57 @@ dependencies.
 The Python extension target, package configuration, installation
 rules, and wheel generation are pending implementation.
 
+## Distribution Strategy (Planned)
+
+Binary distribution is planned for Phase 10, after the Phase 9 Python
+bindings have been implemented and verified. The existing native build
+configuration remains unchanged.
+
+- Build separate CPU-only and CUDA-enabled Python wheels. Installing
+  CUDA runtime packages does not enable CUDA in a CPU-only binary.
+- Bundle the Ceres and NLopt native dependencies and their required
+  redistributable transitive libraries with each wheel. Preserve the
+  pinned Ceres source revision and determine the actual dynamic
+  dependencies from the final extension binaries.
+- Eigen and pybind11 are compiled through their header interfaces and
+  do not require separate end-user installation.
+- Declare NumPy as a Python runtime dependency. For the CUDA wheel,
+  prefer version-compatible official NVIDIA Python packages for
+  required runtime libraries rather than duplicating their binaries
+  in the Invergent wheel.
+- Determine the exact NVIDIA package set and compatible versions from
+  the final CUDA binary and libraries, including dependencies loaded
+  at runtime. Candidate packages include:
+  [CUDA Runtime](https://pypi.org/project/nvidia-cuda-runtime/),
+  [cuBLAS](https://pypi.org/project/nvidia-cublas/),
+  [cuSOLVER](https://pypi.org/project/nvidia-cusolver/),
+  [cuSPARSE](https://pypi.org/project/nvidia-cusparse/),
+  [cuDSS for CUDA 13](https://pypi.org/project/nvidia-cudss-cu13/),
+  [NVRTC](https://pypi.org/project/nvidia-cuda-nvrtc/), and
+  [nvJitLink](https://pypi.org/project/nvidia-nvjitlink/).
+  This is not a finalized dependency manifest.
+- Configure runtime library discovery within the installed package
+  without requiring users to edit their system PATH.
+- Exclude development-only tools, test and benchmark binaries, debug
+  libraries, and the full CUDA Toolkit from Python runtime packages.
+  A compatible NVIDIA driver remains a system requirement for CUDA
+  execution; required MSVC runtime components must be accounted for.
+- Preserve third-party copyright notices, license terms, and applicable
+  redistribution requirements. Review the
+  [CUDA 13.5 license](https://docs.nvidia.com/cuda/archive/13.5.0/eula/index.html)
+  and [cuDSS 1.0 license](https://docs.nvidia.com/cuda/cudss/1.0.0/license.html).
+  The Invergent MIT license does not relicense third-party components.
+
+Validate the installed CPU and CUDA wheels in isolated environments
+without a native development toolchain or separately installed CUDA
+Toolkit or cuDSS. Verify dependency installation, import, numerical
+correctness, and CUDA operation with a compatible driver.
+
+The current C++ source-build dependency requirements are unchanged.
+Generated binaries and third-party runtime libraries belong in release
+artifacts, not the source repository. This strategy does not establish
+that a wheel or an installable native distribution exists yet.
+
 ## Benchmarks
 
 Enable `INVERGENT_BUILD_BENCHMARKS` to build the benchmark executable.

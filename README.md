@@ -6,7 +6,9 @@ The library supports nonlinear least-squares problems with parameter bounds, wei
 
 ## Development Status
 
-Invergent is in early development. The native C++ implementation supports CPU execution and optional CUDA acceleration through Ceres. NLopt optimization runs on the CPU. Optional post-solve analysis provides parameter sensitivity, local identifiability diagnostics, and uncertainty estimates. Python bindings are planned.
+Invergent is in early development. The native C++ implementation supports CPU execution and optional CUDA acceleration through Ceres. NLopt optimization runs on the CPU. Optional post-solve analysis provides parameter sensitivity, local identifiability diagnostics, and uncertainty estimates. Native core baseline verification is complete for the tested CPU and CUDA configurations. Python bindings are next, followed by binary packaging and distribution.
+
+See [Testing and Validation](docs/testing.md) for the verification results and [Building Invergent](docs/build.md) for build requirements and the planned distribution strategy.
 
 ## License
 
