@@ -12,6 +12,20 @@
 #include <thread>
 #include <utility>
 
+namespace {
+
+    template<typename T>
+    concept HasParameterBlockView = requires(T&& result) {
+        std::forward<T>(result).parameter_block(0);
+    };
+
+    static_assert(HasParameterBlockView<invergent::Result&>);
+    static_assert(HasParameterBlockView<const invergent::Result&>);
+    static_assert(!HasParameterBlockView<invergent::Result>);
+    static_assert(!HasParameterBlockView<const invergent::Result>);
+
+} // namespace
+
 TEST(Inversion, AlphaBlending) {
     auto model = [](auto p, auto y) {
         y[0] = (1.0 - p[0]) * 20.0 + p[0] * 100.0;

@@ -71,10 +71,13 @@ namespace invergent {
         std::string analysis_message;
 
         /**
-         * @brief Returns the estimated values of a parameter block.
+         * @brief Returns a read-only view of a parameter block.
+         *
+         * The view requires an lvalue Result and remains valid only while
+         * the underlying parameter storage remains valid.
          */
         [[nodiscard]] std::span<const double>
-            parameter_block(std::size_t id) const {
+            parameter_block(std::size_t id) const & {
             if (parameter_offsets.empty() ||
                 id >= parameter_offsets.size() - 1) {
                 throw std::out_of_range("Invalid parameter block ID.");
@@ -85,6 +88,9 @@ namespace invergent {
                 parameter_offsets[id + 1] - parameter_offsets[id]
             );
         }
+
+        std::span<const double>
+            parameter_block(std::size_t id) const && = delete;
     };
 
 } // namespace invergent

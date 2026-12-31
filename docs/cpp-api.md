@@ -400,7 +400,7 @@ The native `nlopt::algorithm` enum is available through the public C++ header. A
 | `population` | Native population configuration, where applicable |
 | `local_algorithm` | Explicit subsidiary optimizer selection, where applicable |
 
-Options are forwarded to NLopt, except that supplied floating-point stopping options must be finite. When free coordinates exist, at least one stopping criterion must be explicitly enabled (a positive evaluation/time limit, objective threshold, or tolerance). An objective threshold of zero alone does not enable a stopping criterion in Invergent. The subsidiary optimizer, when specified, receives the same stopping configuration.
+Supplied floating-point stopping options must be finite. When free coordinates exist, at least one positive evaluation limit, time limit, objective threshold, or tolerance is required. A non-positive `stop_value` is forwarded to NLopt when another stopping criterion is enabled, but does not satisfy this requirement on its own. The objective is non-negative, and several NLopt algorithms require the objective to be strictly below the threshold. The subsidiary optimizer, when specified, receives the same stopping configuration.
 
 NLopt runs only with `Backend::CPU`, including in CUDA-enabled builds. Ceres-specific iteration and convergence tolerances must remain unset, and `linear_solver` must remain its default value (`DenseQR`), which is not used by NLopt. `num_threads` controls Ceres objective evaluation, not NLopt's optimization algorithm. `target_tolerances` retain their original observation acceptance semantics.
 
@@ -525,7 +525,10 @@ struct Result {
     std::string analysis_message;
 
     std::span<const double>
-    parameter_block(std::size_t id) const;
+    parameter_block(std::size_t id) const &;
+
+    std::span<const double>
+    parameter_block(std::size_t id) const && = delete;
 };
 ```
 
@@ -612,8 +615,10 @@ corresponding parameter block.
 
 An invalid identifier raises `std::out_of_range`.
 
-The view remains valid only while the owning result and its
-underlying parameter storage remain valid.
+The method can be called only on an lvalue `Result`. Calls on rvalues,
+including temporary results, are rejected at compile time. The view
+remains valid only while the owning result and its underlying parameter
+storage remain valid.
 
 ## Parameter Analysis
 
