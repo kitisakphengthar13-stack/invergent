@@ -16,12 +16,6 @@
         }
       ]
     },
-    "python": {
-      "description": "Python bindings",
-      "dependencies": [
-        "pybind11"
-      ]
-    },
     "tests": {
       "description": "Build tests",
       "dependencies": [

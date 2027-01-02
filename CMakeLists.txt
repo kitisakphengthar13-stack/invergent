@@ -9,10 +9,6 @@ if(INVERGENT_ENABLE_CUDA)
     list(APPEND VCPKG_MANIFEST_FEATURES "cuda")
 endif()
 
-if(INVERGENT_BUILD_PYTHON)
-    list(APPEND VCPKG_MANIFEST_FEATURES "python")
-endif()
-
 if(INVERGENT_BUILD_TESTS)
     list(APPEND VCPKG_MANIFEST_FEATURES "tests")
 endif()
@@ -76,6 +72,23 @@ endif()
 if(INVERGENT_BUILD_PYTHON)
     find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
     find_package(pybind11 CONFIG REQUIRED)
+
+    set_target_properties(invergent PROPERTIES
+        POSITION_INDEPENDENT_CODE ON
+    )
+
+    pybind11_add_module(invergent_python MODULE
+        src/python/bindings.cpp
+    )
+
+    target_link_libraries(invergent_python PRIVATE
+        Invergent::invergent
+    )
+
+    set_target_properties(invergent_python PROPERTIES
+        OUTPUT_NAME invergent
+        ARCHIVE_OUTPUT_NAME invergent_python
+    )
 endif()
 
 # Tests
@@ -134,6 +147,28 @@ if(INVERGENT_BUILD_TESTS)
         PROPERTIES
             ENVIRONMENT "CUDA_VISIBLE_DEVICES=-1"
     )
+
+    # Python bindings verification
+    if(INVERGENT_BUILD_PYTHON)
+        if(INVERGENT_ENABLE_CUDA)
+            set(python_test_backend "cuda")
+        else()
+            set(python_test_backend "cpu")
+        endif()
+
+        add_test(
+            NAME invergent_python_tests
+            COMMAND
+                "${Python_EXECUTABLE}" -m pytest
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/python"
+                -v
+        )
+
+        set_tests_properties(invergent_python_tests PROPERTIES
+            ENVIRONMENT
+                "PYTHONPATH=$<TARGET_FILE_DIR:invergent_python>;INVERGENT_TEST_BACKEND=${python_test_backend}"
+        )
+    endif()
 endif()
 
 # Benchmarks
