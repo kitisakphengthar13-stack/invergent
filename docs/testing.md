@@ -173,8 +173,10 @@ The CUDA execution cases are skipped in CPU-only builds. CUDA-enabled
 builds explicitly require an available CUDA device when run through
 CTest; the CPU-only rejection case is skipped in those builds.
 
-Installed-wheel tests in isolated environments without the native
-build toolchain remain pending.
+Installed-wheel validation and publication verification are recorded in
+Phases 10 and 11. Testing used isolated Python environments on the
+Windows development machine; a separate machine without development
+tools was not tested.
 
 ## Benchmarks
 
@@ -373,6 +375,25 @@ cuDSS paths excluded from the test process PATH. Installing both
 distributions in a separate environment produced the expected import
 error. This does not establish compatibility on a separate Windows
 installation or every Python version. No new performance claim is made.
+
+## Phase 11 Validation
+
+Version 0.1.0 was published to GitHub and PyPI. The published PyPI
+wheel SHA-256 digests matched the locally validated wheels. All nine
+GitHub release assets were downloaded and their SHA-256 digests matched
+the local release artifacts.
+
+Fresh Python 3.14 environments were used to install each distribution
+from PyPI. Both installations passed pip check and isolated import,
+and recovered the expected parameter 3.0 from a direct inverse problem.
+The CPU build reported CUDA support disabled. The CUDA build reported
+CUDA support and runtime availability, and the test explicitly selected
+the CUDA backend. The test process PATH excluded the development CUDA
+and cuDSS directories.
+
+These are post-publication smoke tests on the development machine,
+not an additional full test matrix or validation of other platforms
+and Python versions.
 
 ## Validation Matrix
 

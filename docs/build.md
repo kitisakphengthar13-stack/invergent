@@ -230,6 +230,10 @@ built separately from the development test configurations.
 
 ### Native CMake Installation
 
+Release packages are available from the [GitHub release](https://github.com/kitisakphengthar13-stack/invergent/releases/tag/v0.1.0).
+Extract the corresponding CPU or CUDA archive before configuring the
+consuming project.
+
 The installed C++ package contains the static Invergent library, public
 headers, CMake package configuration, and license files. It does not
 bundle the external native dependencies. Consumers must provide
@@ -266,8 +270,20 @@ Install one wheel only. Both distributions provide the same import
 package; importing with both installed raises ImportError. To switch
 variants, uninstall both and install the desired wheel.
 
-From the repository root, install a locally built wheel in the desired
-Python environment:
+Install the CPU distribution from PyPI:
+
+```powershell
+pip install invergent
+```
+
+Or install the CUDA distribution:
+
+```powershell
+pip install invergent-cu13
+```
+
+For local development, install a locally built wheel from the repository
+root in the desired Python environment:
 
 ```powershell
 python -m pip install (Get-ChildItem dist/cpu -Filter *.whl).FullName
@@ -311,7 +327,9 @@ source archives belong in release artifacts, not Git.
 The installed wheels were validated locally in separate Python
 environments with a restricted process PATH. A separate Windows
 installation without the development tools has not been tested.
-GitHub Release and PyPI publication remain pending.
+Version 0.1.0 is published on [GitHub](https://github.com/kitisakphengthar13-stack/invergent/releases/tag/v0.1.0),
+[PyPI (CPU)](https://pypi.org/project/invergent/0.1.0/) and
+[PyPI (CUDA)](https://pypi.org/project/invergent-cu13/0.1.0/).
 
 ## Benchmarks
 

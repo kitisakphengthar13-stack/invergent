@@ -73,7 +73,7 @@ Redistribution is subject to the
 ### Corresponding Source and Replacement
 
 The pinned sources for the LGPL-containing METIS/GKlib combination and
-MPL-covered Eigen are prepared as release materials:
+MPL-covered Eigen are available as release materials:
 
 - gklib.tar.gz (6e7951358fd896e2abed7887196b6871aac9f2f8)
 - metis.tar.gz (a6e6a2cfa92f93a3ee2971ebc9ddfc3b0b581ab2)
@@ -90,11 +90,9 @@ replace it using the installed DLL filename. The Invergent MIT license
 does not restrict modification or reverse engineering for debugging
 such modifications.
 
-Publish the corresponding source and build materials with the binary
-release and make them accessible to all binary recipients. The
-planned location for version 0.1.0 is
-https://github.com/kitisakphengthar13-stack/invergent/releases/tag/v0.1.0
-(unpublished at the time of validation). The project must meet the
+The corresponding source and build materials are published with
+version 0.1.0 at the [GitHub release](https://github.com/kitisakphengthar13-stack/invergent/releases/tag/v0.1.0).
+Keep these materials accessible to all binary recipients. The project must meet the
 applicable source-access and relinking terms when distributing binaries,
 including through PyPI. See [LGPL-2.1](licenses/LGPL-2.1.txt) and the
 MPL text in [Eigen's license notices](licenses/eigen3.txt).

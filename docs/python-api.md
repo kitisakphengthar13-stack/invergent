@@ -7,7 +7,9 @@ pybind11 and NumPy. Problem validation, numerical differentiation,
 optimization, and result evaluation remain in the C++ implementation.
 The bindings follow the numerical contract in [cpp-api.md](cpp-api.md).
 See [Building Invergent](build.md#python-bindings) for source-build
-instructions and [local wheel installation](build.md#python-wheel-installation). Public wheel releases are pending.
+instructions and [wheel installation](build.md#python-wheel-installation).
+Version 0.1.0 is available from PyPI as `invergent` (CPU) and
+`invergent-cu13` (CUDA). Install only one distribution per environment.
 
 ## Public Interface
 
@@ -349,5 +351,5 @@ Source-build Python bindings are validated with pytest. Coverage includes:
 - Multithreaded callback execution.
 - CPU and CUDA execution in the applicable builds.
 
-Installed-wheel validation remains pending. See [Testing and Validation](testing.md)
-for recorded results.
+Installed CPU and CUDA wheel validation and installation from PyPI are
+recorded in [Testing and Validation](testing.md).
