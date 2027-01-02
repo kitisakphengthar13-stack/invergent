@@ -48,7 +48,7 @@ observed data under the specified model and constraints.
 
 ### Differentiation
 
-- Automatic differentiation.
+- Automatic differentiation in C++.
 - Numerical differentiation.
 - Analytical differentiation.
 
@@ -84,7 +84,7 @@ observed data under the specified model and constraints.
 ### Language Interfaces
 
 - Native C++ API.
-- Python bindings exposing the C++ implementation (planned).
+- Python bindings exposing the C++ implementation, with numerical and analytical differentiation.
 
 ## Design Constraints
 

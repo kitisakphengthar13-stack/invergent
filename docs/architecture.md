@@ -7,8 +7,8 @@ optimization, and result representation.
 
 The native C++ implementation is the computational core.
 External numerical libraries provide optimization and linear
-algebra capabilities. The planned Python bindings will expose the same
-core without duplicating its implementation.
+algebra capabilities. The Python bindings expose the same core without
+duplicating its implementation.
 
 ## System Architecture
 
@@ -60,6 +60,7 @@ not necessarily require a separate file or class.
 | `src/solver.cpp` | Backend problem construction, optimization, result construction, and observation Jacobian evaluation |
 | `src/analysis_internal.hpp` | Internal analysis interface |
 | `src/analysis.cpp` | Sensitivity, rank, null-space, and covariance calculations |
+| `src/python/bindings.cpp` | Python bindings, NumPy conversion, callback adaptation, and runtime integration |
 
 ## Problem Representation
 
@@ -181,8 +182,9 @@ Ceres execution diagnostics include the requested backend, native linear solver,
 
 ## Python Integration
 
-The planned Python bindings will communicate directly with the native
-C++ API through pybind11.
+The Python bindings communicate directly with the native C++ API through
+pybind11. Both Python solve interfaces construct or reuse a native
+`Problem` and delegate to the same C++ solver.
 
 ```text
 Python API
@@ -194,12 +196,20 @@ pybind11 Extension
 Invergent C++ API
 ```
 
-The binding layer is responsible for type conversion,
-callable adaptation, memory ownership, exception translation,
-and Python runtime requirements.
+The binding layer is responsible for NumPy conversion, callable
+adaptation, memory ownership, and exception translation. Python callbacks
+receive independent read-only arrays and return model outputs or
+analytical Jacobians. Models without a Jacobian use native numerical
+differentiation. C++ automatic differentiation is not exposed to Python
+callables.
 
-Numerical optimization remains the responsibility of the
-C++ implementation.
+The solver receives a copy of the native problem and options before the
+GIL is released. Python callbacks acquire the GIL for evaluation. The
+binding retains registered callables and returns owned NumPy arrays for
+numeric result data.
+
+Numerical optimization and post-solve analysis remain the responsibility
+of the C++ implementation.
 
 Python integration is specified in [python-api.md](python-api.md).
 
@@ -213,11 +223,15 @@ Python integration is specified in [python-api.md](python-api.md).
 | CUDA Toolkit | GPU runtime and numerical libraries |
 | NVIDIA cuDSS | GPU sparse direct linear solvers |
 | pybind11 | C++ and Python interoperability |
+| NumPy | Python numeric data representation |
+| pytest | Python correctness verification |
+| SciPy | Independent numerical references and sparse matrix conversion in tests |
 | GoogleTest | C++ correctness verification |
 | Google Benchmark | Performance measurement |
 
-The dependency manifests and build configuration define the source-build
-dependencies. See [Third-Party Notices](../THIRD_PARTY_NOTICES.md) for
+Native dependencies are defined in the vcpkg manifest and build
+configuration. Python dependencies are installed in the development
+Python environment. See [Third-Party Notices](../THIRD_PARTY_NOTICES.md) for
 license information.
 
 ## Design Constraints

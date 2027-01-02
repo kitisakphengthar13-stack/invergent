@@ -52,8 +52,10 @@ covered by the Invergent MIT license.
 | --- | --- | --- |
 | GoogleTest | Tests | [BSD-3-Clause](https://github.com/google/googletest/blob/main/LICENSE) |
 | Google Benchmark | Benchmarks | [Apache-2.0](https://github.com/google/benchmark/blob/main/LICENSE) |
-| pybind11 | Planned Python bindings | [BSD-3-Clause](https://github.com/pybind/pybind11/blob/master/LICENSE) |
-| NumPy | Planned Python runtime dependency | [BSD-3-Clause and component licenses](https://github.com/numpy/numpy/blob/main/doc/source/license.rst) |
+| pybind11 | Python binding build dependency | [BSD-3-Clause](https://github.com/pybind/pybind11/blob/master/LICENSE) |
+| NumPy | Python runtime dependency | [BSD-3-Clause and component licenses](https://github.com/numpy/numpy/blob/main/doc/source/license.rst) |
+| pytest | Python tests | [MIT](https://github.com/pytest-dev/pytest/blob/main/LICENSE) |
+| SciPy | Python numerical reference tests | [BSD-3-Clause](https://github.com/scipy/scipy/blob/main/LICENSE.txt) |
 
 ## Binary Distribution
 

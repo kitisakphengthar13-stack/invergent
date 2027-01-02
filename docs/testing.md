@@ -10,10 +10,12 @@ numerical validation, and performance evaluation.
 | `tests/cpp/dependencies.cpp` | External dependency verification. |
 | `tests/cpp/inversion.cpp` | C++ API and numerical correctness. |
 | `tests/cpp/analysis.cpp` | Post-solve sensitivity, identifiability, and uncertainty analysis. |
-| Python tests (planned) | Python bindings and integration testing. |
+| `tests/python/test_inversion.py` | Python bindings and integration testing. |
 | `benchmarks/` | Computational performance evaluation. |
 
-C++ tests use GoogleTest and are executed through CTest.
+C++ tests use GoogleTest. Python tests use pytest, with NumPy and SciPy
+for array checks and independent numerical references. CTest executes
+both suites when the respective build options are enabled.
 
 ## Dependency Testing
 
@@ -145,20 +147,34 @@ and dependency availability.
 
 ## Python Testing
 
-Python tests must exercise the installed package in an isolated
-Python environment.
+The source-build Python suite imports the extension from the build
+directory through CTest. It contains 30 test functions and 51 cases
+including parametrized combinations.
 
 Coverage includes:
 
-- Package import and public API availability.
-- Direct and structured problem solving.
-- NumPy input and output conversion.
-- Python model callbacks.
-- Numerical consistency with equivalent C++ problems.
-- Exception propagation.
-- Memory ownership and object lifetime.
-- Multithreaded callback execution.
-- CPU and CUDA execution when available.
+- Default options, direct and structured solves, and shared parameter blocks.
+- Numerical and analytical differentiation, bounds, and fixed parameters.
+- Weighted observations, zero weights, robust loss, and regularization.
+- NLopt derivative-free optimization and nonlinear constraint callbacks.
+- Comparison with analytical solutions and SciPy nonlinear least squares,
+  robust fitting, and constrained optimization.
+- Observation Jacobians, sensitivity, rank deficiency, null space, and
+  known and estimated uncertainty.
+- Invalid input and callback dimensions, invalid initial values, and
+  block identifiers.
+- Non-contiguous NumPy inputs, callback and result array ownership,
+  exception type and traceback preservation, repeated solves, and
+  multithreaded solver configuration.
+- CPU-only CUDA rejection, CUDA build and device checks, and numerical
+  consistency for CUDA Dense QR and Sparse Normal Cholesky.
+
+The CUDA execution cases are skipped in CPU-only builds. CUDA-enabled
+builds explicitly require an available CUDA device when run through
+CTest; the CPU-only rejection case is skipped in those builds.
+
+Installed-wheel tests in isolated environments without the native
+build toolchain remain pending.
 
 ## Benchmarks
 
@@ -306,7 +322,28 @@ The recheck indicates substantial run-to-run variation. The model adapter has ad
 
 ### Baseline Status
 
-Native baseline verification is complete for the four tested CPU and CUDA configurations. The recorded performance differences do not establish a regression requiring a source-code change. Python binding and binary distribution validation are pending.
+Native baseline verification is complete for the four tested CPU and CUDA configurations. The recorded performance differences do not establish a regression requiring a source-code change. The subsequent Python binding validation is recorded below.
+Binary distribution validation remains pending.
+
+## Phase 9 Validation
+
+Commit `828cb51` adds the pybind11 extension and Python integration tests.
+All four Python-enabled configurations passed on the development machine
+as reported by the project author. The environment used Windows x64,
+MSVC, Python 3.14.10, pybind11 3.1.0, and pytest 9.2.0.
+
+| Configuration | C++ tests | Python passed | Python skipped | CTest result |
+| --- | ---: | ---: | ---: | ---: |
+| CPU Debug | 113 | 49 | 2 | 114/114 |
+| CPU Release | 113 | 49 | 2 | 114/114 |
+| CUDA Debug | 121 | 50 | 1 | 122/122 |
+| CUDA Release | 121 | 50 | 1 | 122/122 |
+
+CTest registers the Python suite as one test; the Python counts describe
+individual pytest cases. The counts reflect the source suite and the
+reported successful runs. These results cover development builds, not
+installed wheels, and do not establish Python callback performance or
+exhaustive runtime compatibility.
 
 ## Validation Matrix
 
@@ -316,8 +353,9 @@ Native baseline verification is complete for the four tested CPU and CUDA config
 | CPU Release | C++ correctness and numerical consistency. |
 | CUDA Debug | CPU and CUDA correctness. |
 | CUDA Release | Numerical consistency and performance. |
-| Python CPU | Bindings and numerical correctness. |
-| Python CUDA | Bindings and CUDA integration. |
+| Python CPU Debug and Release | Bindings and numerical correctness. |
+| Python CUDA Debug and Release | Bindings and CUDA integration. |
+| Installed CPU and CUDA wheels | Installation, dependency resolution, import, and numerical correctness in isolated environments. |
 
 Configurations must pass their applicable correctness tests before
 being considered supported.

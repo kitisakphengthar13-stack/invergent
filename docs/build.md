@@ -12,7 +12,9 @@ The current development environment is Windows with MSVC.
 
 ## Dependencies
 
-Dependencies are managed through vcpkg manifest mode.
+Native dependencies are managed through vcpkg manifest mode. CUDA Toolkit
+and cuDSS are installed separately for CUDA development. Python binding
+and test dependencies are installed with pip in the Python environment.
 
 | Dependency | Purpose |
 | --- | --- |
@@ -21,7 +23,10 @@ Dependencies are managed through vcpkg manifest mode.
 | NLopt | Complementary CPU optimization methods and nonlinear constraints. |
 | CUDA Toolkit | Optional GPU acceleration. |
 | cuDSS (1.0.0) | Optional CUDA sparse direct linear solving. |
-| pybind11 | Python bindings. |
+| pybind11 | Python binding build dependency. |
+| NumPy | Python runtime dependency. |
+| pytest | Python testing. |
+| SciPy | Numerical reference and sparse matrix tests. |
 | GoogleTest | C++ testing. |
 | Google Benchmark | Performance evaluation. |
 
@@ -42,7 +47,9 @@ All optional components are disabled by default.
 | `INVERGENT_BUILD_TESTS` | OFF |
 | `INVERGENT_BUILD_BENCHMARKS` | OFF |
 
-Enabled options activate their corresponding vcpkg manifest features.
+CUDA, test, and benchmark options activate their corresponding vcpkg
+manifest features. Python bindings use the selected Python installation
+and pybind11 from its environment.
 
 ## Environment Setup
 
@@ -105,6 +112,7 @@ same runtime directories in the current environment.
 | `Invergent::invergent` | Public CMake alias. |
 | `dependency_tests` | External dependency verification. |
 | `invergent_tests` | Invergent core verification. |
+| `invergent_python` | Python extension module, imported as `invergent`. |
 
 The `invergent` target links `Ceres::ceres` and `NLopt::nlopt` publicly. Both are required in CPU and CUDA builds because the public C++ API exposes their types or templates. NLopt itself runs on the CPU. `Eigen3::Eigen` is linked privately for the post-solve analysis implementation.
 
@@ -138,16 +146,90 @@ See [testing.md](testing.md) for validation requirements.
 
 ## Python Bindings
 
-`INVERGENT_BUILD_PYTHON` currently configures the Python and pybind11
-dependencies.
+`INVERGENT_BUILD_PYTHON` builds the Python extension using the selected
+Python interpreter, its development headers and libraries, and pybind11.
+Use a full x64 Python installation for the x64 Windows presets. The
+Python interpreter used for development and testing must match the
+extension ABI.
 
-The Python extension, installation rules, and wheel generation are not
-implemented. A native CMake installation package is also pending.
+Create a virtual environment if one does not already exist. Install
+pybind11 and NumPy in that environment, along with pytest and SciPy when
+running tests. The source-build validation used Python 3.14.10. Do not install pybind11 through vcpkg for this build; the
+vcpkg Python port can select a different interpreter and development
+libraries.
+
+```powershell
+python -m venv .venv
+$python = (Resolve-Path .\.venv\Scripts\python.exe).Path
+& $python -m pip install pybind11 numpy
+& $python -m pip install pytest scipy
+$pybind11 = & $python -m pybind11 --cmakedir
+```
+
+### CPU Release
+
+```powershell
+cmake --preset x64-release -B out/build/x64-python-cpu-release -DINVERGENT_ENABLE_CUDA=OFF -DINVERGENT_BUILD_PYTHON=ON -DINVERGENT_BUILD_TESTS=ON "-DPython_EXECUTABLE=$python" "-Dpybind11_DIR=$pybind11"
+cmake --build out/build/x64-python-cpu-release
+```
+
+### CUDA Release
+
+Set the CUDA and cuDSS development environment as described in [CUDA
+Build](#cuda-build).
+
+```powershell
+cmake --preset x64-release -B out/build/x64-python-cuda-release -DINVERGENT_ENABLE_CUDA=ON -DINVERGENT_BUILD_PYTHON=ON -DINVERGENT_BUILD_TESTS=ON "-DPython_EXECUTABLE=$python" "-Dpybind11_DIR=$pybind11"
+cmake --build out/build/x64-python-cuda-release
+```
+
+For Debug builds, use the `x64-debug` preset and separate build directories
+ending in `-debug`.
+
+### Python and Native Tests
+
+CTest registers the Python suite when both `INVERGENT_BUILD_PYTHON` and
+`INVERGENT_BUILD_TESTS` are enabled. It sets `PYTHONPATH` to the built
+extension directory and selects the expected backend for pytest.
+
+For CPU Release, set the native runtime directory and run CTest:
+
+```powershell
+$native = (Resolve-Path .\out\build\x64-python-cpu-release\vcpkg_installed\x64-windows\bin).Path
+$originalPath = $env:PATH
+$env:INVERGENT_TEST_DLL_DIRS = $native
+$env:PATH = "$native;$originalPath"
+ctest --test-dir out/build/x64-python-cpu-release --output-on-failure
+$env:PATH = $originalPath
+```
+
+For CUDA Release, include the CUDA and cuDSS runtime directories. Set
+`$cudssBin` to the installed cuDSS DLL directory before running the tests.
+
+```powershell
+$native = (Resolve-Path .\out\build\x64-python-cuda-release\vcpkg_installed\x64-windows\bin).Path
+$originalPath = $env:PATH
+$cudaBin = "$env:CUDA_PATH\bin\x64"
+$cudssBin = "<cuDSS DLL directory>"
+$env:INVERGENT_TEST_DLL_DIRS = "$native;$cudaBin;$cudssBin"
+$env:PATH = "$env:INVERGENT_TEST_DLL_DIRS;$originalPath"
+ctest --test-dir out/build/x64-python-cuda-release --output-on-failure
+$env:PATH = $originalPath
+```
+
+Use the corresponding build directory and `debug/bin` instead of `bin`
+for Debug configurations. If the vcpkg install location is overridden,
+use the configured `VCPKG_INSTALLED_DIR` instead. The Python tests use
+`INVERGENT_TEST_DLL_DIRS` with `os.add_dll_directory` on Windows; these
+settings are for development builds, not the planned installed package.
+
+The extension is available in the build directory. Wheel generation and
+native CMake installation rules are pending.
 
 ## Distribution Strategy (Planned)
 
-Binary distribution is planned after the Python bindings are implemented
-and tested.
+Binary distribution is planned following source-build validation of the
+Python bindings.
 
 - Build separate CPU-only and CUDA-enabled Python wheels. Installing
   CUDA runtime packages does not enable CUDA in a CPU-only binary.
