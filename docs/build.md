@@ -221,57 +221,97 @@ Use the corresponding build directory and `debug/bin` instead of `bin`
 for Debug configurations. If the vcpkg install location is overridden,
 use the configured `VCPKG_INSTALLED_DIR` instead. The Python tests use
 `INVERGENT_TEST_DLL_DIRS` with `os.add_dll_directory` on Windows; these
-settings are for development builds, not the planned installed package.
+settings are for development builds, not installed wheels.
 
-The extension is available in the build directory. Wheel generation and
-native CMake installation rules are pending.
+The extension is available in the build directory. Release wheels are
+built separately from the development test configurations.
 
-## Distribution Strategy (Planned)
+## Binary Distribution
 
-Binary distribution is planned following source-build validation of the
-Python bindings.
+### Native CMake Installation
 
-- Build separate CPU-only and CUDA-enabled Python wheels. Installing
-  CUDA runtime packages does not enable CUDA in a CPU-only binary.
-- Bundle Ceres, NLopt, and their required redistributable native
-  dependencies. Preserve the pinned Ceres revision and inspect the
-  final binaries for dynamic and statically linked dependencies.
-- Eigen and pybind11 are compiled through their header interfaces and
-  do not require separate end-user installation.
-- Declare NumPy as a Python runtime dependency. For the CUDA wheel,
-  prefer version-compatible official NVIDIA Python packages for
-  required runtime libraries rather than duplicating their binaries
-  in the Invergent wheel.
-- Determine the exact NVIDIA package set and compatible versions from
-  the final CUDA binary and libraries, including dependencies loaded
-  at runtime. Candidate packages include:
-  [CUDA Runtime](https://pypi.org/project/nvidia-cuda-runtime/),
-  [cuBLAS](https://pypi.org/project/nvidia-cublas/),
-  [cuSOLVER](https://pypi.org/project/nvidia-cusolver/),
-  [cuSPARSE](https://pypi.org/project/nvidia-cusparse/),
-  [cuDSS for CUDA 13](https://pypi.org/project/nvidia-cudss-cu13/),
-  [NVRTC](https://pypi.org/project/nvidia-cuda-nvrtc/), and
-  [nvJitLink](https://pypi.org/project/nvidia-nvjitlink/).
-  This is not a finalized dependency manifest.
-- Configure runtime library discovery within the installed package
-  without requiring users to edit their system PATH.
-- Exclude development-only tools, test and benchmark binaries, debug
-  libraries, and the full CUDA Toolkit from Python runtime packages.
-  A compatible NVIDIA driver remains a system requirement for CUDA
-  execution; required MSVC runtime components must be accounted for.
-- Verify third-party licenses against the resolved dependency versions
-  and linkage. Include required notices, license texts, and source or
-  relinking materials where applicable. Review the LGPL components in
-  the dependency chain and the NVIDIA redistribution conditions listed
-  in [Third-Party Notices](../THIRD_PARTY_NOTICES.md).
+The installed C++ package contains the static Invergent library, public
+headers, CMake package configuration, and license files. It does not
+bundle the external native dependencies. Consumers must provide
+compatible Eigen, Ceres and NLopt CMake packages; CUDA installations
+also require CUDA Toolkit and a CUDA/cuDSS-enabled Ceres build.
 
-Validate the installed CPU and CUDA wheels in isolated environments
-without a native development toolchain or separately installed CUDA
-Toolkit or cuDSS. Verify dependency installation, import, numerical
-correctness, and CUDA operation with a compatible driver.
+Install from the selected configured build directory:
 
-Generated binaries and third-party runtime libraries belong in release
-artifacts, not the source repository.
+```powershell
+cmake --install out/build/x64-cpu-release --prefix out/install/x64-cpu-release
+```
+
+A consuming project can use:
+
+```cmake
+find_package(Invergent CONFIG REQUIRED)
+target_link_libraries(application PRIVATE Invergent::invergent)
+```
+
+Set CMAKE_PREFIX_PATH to the installed package and make the external
+dependencies discoverable. Use the matching Debug or Release
+configuration and CPU or CUDA dependency set.
+
+### Python Wheel Installation
+
+The tested artifacts are Windows x64 CPython 3.14 wheels, version 0.1.0.
+
+| Distribution | Import | Runtime |
+| --- | --- | --- |
+| invergent | invergent | CPU |
+| invergent-cu13 | invergent | CPU and CUDA |
+
+Install one wheel only. Both distributions provide the same import
+package; importing with both installed raises ImportError. To switch
+variants, uninstall both and install the desired wheel.
+
+From the repository root, install a locally built wheel in the desired
+Python environment:
+
+```powershell
+python -m pip install (Get-ChildItem dist/cpu -Filter *.whl).FullName
+```
+
+For CUDA, use dist/cuda instead. Both wheels declare NumPy and bundle
+Ceres, NLopt, Abseil, METIS (with statically linked GKlib), and the
+unmodified redistributable msvcp140.dll. Eigen and pybind11 are compiled
+through their header interfaces. The CUDA wheel declares these
+additional direct dependencies:
+
+- nvidia-cublas==13.10.0.20
+- nvidia-cusolver==12.4.1.2
+- nvidia-cusparse==12.9.4.2
+- nvidia-cuda-nvrtc==13.5.37
+- nvidia-cudss-cu13==1.0.0.35
+
+Transitive dependencies are resolved by pip. NVIDIA DLLs are excluded
+from the wheel and discovered from the installed NVIDIA packages.
+CUDA requires a compatible NVIDIA driver; the full toolkit and cuDSS
+SDK are development requirements, not wheel installation requirements.
+
+### Release Artifacts
+
+The CPU build uses pyproject.toml; the CUDA build uses the contents of
+pyproject.cuda.toml as pyproject.toml during wheel generation. The
+CUDA build uses the corresponding CUDA-enabled native dependencies.
+Restore the CPU configuration after generating the CUDA wheel.
+
+Repair the raw wheels with delvewheel, using the corresponding native
+dependency bin directory and the MSVC Redistributable directory.
+Exclude the NVIDIA DLLs from the CUDA wheel and use the package's
+custom patch location. Do not modify msvcp140.dll. The resulting
+wheels are stored in dist/cpu and dist/cuda.
+
+Include the applicable notices, license texts and corresponding
+source materials with the public release; see
+[Third-Party Notices](../THIRD_PARTY_NOTICES.md). Generated binaries and
+source archives belong in release artifacts, not Git.
+
+The installed wheels were validated locally in separate Python
+environments with a restricted process PATH. A separate Windows
+installation without the development tools has not been tested.
+GitHub Release and PyPI publication remain pending.
 
 ## Benchmarks
 
@@ -308,6 +348,6 @@ Machine-specific settings belong in `CMakeUserPresets.json`.
 
 CPU and CUDA configurations must use separate build directories.
 
-The Ceres source revision is pinned by its overlay port.
-Full dependency reproducibility requires pinning the vcpkg registry
-revision and recording external toolkit versions.
+The Ceres source revision is pinned by its overlay port. The vcpkg
+manifest pins registry baseline 97085b00efdb109e522b6a19ee6261358b3a7b31.
+External toolkit versions must match the selected build configuration.

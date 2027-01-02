@@ -250,3 +250,9 @@ install(
     DESTINATION ${CMAKE_INSTALL_DATADIR}/invergent
     COMPONENT Development
 )
+
+install(
+    DIRECTORY licenses/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/invergent/licenses
+    COMPONENT Development
+)

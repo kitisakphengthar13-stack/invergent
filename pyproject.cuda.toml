@@ -1,6 +1,6 @@
 [build-system]
 requires = [
-    "scikit-build-core",
+    "scikit-build-core>=0.11.0",
     "pybind11>=3.1.0"
 ]
 build-backend = "scikit_build_core.build"
@@ -10,7 +10,6 @@ name = "invergent-cu13"
 version = "0.1.0"
 description = "Numerical inverse problems and parameter estimation."
 readme = "README.md"
-license = "MIT"
 license-files = [
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",

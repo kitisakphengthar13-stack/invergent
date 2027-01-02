@@ -7,7 +7,7 @@ pybind11 and NumPy. Problem validation, numerical differentiation,
 optimization, and result evaluation remain in the C++ implementation.
 The bindings follow the numerical contract in [cpp-api.md](cpp-api.md).
 See [Building Invergent](build.md#python-bindings) for source-build
-instructions. Binary distribution is pending.
+instructions and [local wheel installation](build.md#python-wheel-installation). Public wheel releases are pending.
 
 ## Public Interface
 

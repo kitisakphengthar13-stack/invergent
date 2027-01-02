@@ -323,7 +323,7 @@ The recheck indicates substantial run-to-run variation. The model adapter has ad
 ### Baseline Status
 
 Native baseline verification is complete for the four tested CPU and CUDA configurations. The recorded performance differences do not establish a regression requiring a source-code change. The subsequent Python binding validation is recorded below.
-Binary distribution validation remains pending.
+Subsequent distribution validation is recorded under Phase 10.
 
 ## Phase 9 Validation
 
@@ -344,6 +344,35 @@ individual pytest cases. The counts reflect the source suite and the
 reported successful runs. These results cover development builds, not
 installed wheels, and do not establish Python callback performance or
 exhaustive runtime compatibility.
+
+## Phase 10 Validation
+
+The native CMake installation and Python wheel distribution were built
+on Windows x64 using MSVC, Python 3.14.10, pybind11 3.1.0 and pytest 9.2.0.
+The source test matrix was repeated after the packaging fixes.
+
+| Configuration | C++ only CTest | Python-enabled CTest |
+| --- | ---: | ---: |
+| CPU Debug | 113/113 | 114/114 |
+| CPU Release | 113/113 | 114/114 |
+| CUDA Debug | 121/121 | 122/122 |
+| CUDA Release | 121/121 | 122/122 |
+
+Installed CMake packages were consumed from a separate CMake project
+in all four native configurations. License installation was verified.
+
+| Installed wheel | Passed | Skipped | Failed |
+| --- | ---: | ---: | ---: |
+| CPU | 50 | 2 | 0 |
+| CUDA | 51 | 1 | 0 |
+
+Both repaired wheels passed pip check, metadata and DLL inspection,
+isolated import, and the Python test suite. The CUDA wheel reported
+build support and runtime availability with the development CUDA and
+cuDSS paths excluded from the test process PATH. Installing both
+distributions in a separate environment produced the expected import
+error. This does not establish compatibility on a separate Windows
+installation or every Python version. No new performance claim is made.
 
 ## Validation Matrix
 

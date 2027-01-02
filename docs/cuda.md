@@ -65,8 +65,7 @@ Building with CUDA support requires the NVIDIA CUDA Toolkit, NVIDIA
 cuDSS, and Ceres built with CUDA and cuDSS support. CUDA execution
 requires a compatible GPU, driver, and runtime libraries.
 
-CPU-only builds do not require CUDA runtime libraries. See
-[Building Invergent](build.md) for the planned binary distribution.
+CPU-only builds do not require CUDA runtime libraries. Native CUDA builds require CUDA Toolkit and cuDSS development files. The CUDA Python wheel instead declares NVIDIA runtime packages as pip dependencies; users need a compatible NVIDIA driver but do not need to install the full development toolkit to use the wheel. See [Building Invergent](build.md#binary-distribution).
 
 ## Diagnostics
 

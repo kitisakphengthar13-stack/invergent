@@ -5,12 +5,22 @@ from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
 
 _dll_handles = []
 
-if _os.name == "nt":
+try:
+    _distribution("invergent-cu13")
+except _PackageNotFoundError:
+    pass
+else:
     try:
-        _distribution("invergent-cu13")
+        _distribution("invergent")
     except _PackageNotFoundError:
         pass
     else:
+        raise ImportError(
+            "invergent and invergent-cu13 cannot be installed together. "
+            "Uninstall both packages and reinstall only one."
+        )
+
+    if _os.name == "nt":
         _packages = (
             "nvidia-cublas",
             "nvidia-cusolver",
