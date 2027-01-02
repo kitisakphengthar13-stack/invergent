@@ -1,0 +1,40 @@
+[build-system]
+requires = [
+    "scikit-build-core",
+    "pybind11>=3.1.0"
+]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "invergent-cu13"
+version = "0.1.0"
+description = "Numerical inverse problems and parameter estimation."
+readme = "README.md"
+license = "MIT"
+license-files = [
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "licenses/*",
+]
+dependencies = [
+    "numpy",
+    "nvidia-cublas==13.10.0.20",
+    "nvidia-cusolver==12.4.1.2",
+    "nvidia-cusparse==12.9.4.2",
+    "nvidia-cuda-nvrtc==13.5.37",
+    "nvidia-cudss-cu13==1.0.0.35",
+]
+
+[project.urls]
+Repository = "https://github.com/kitisakphengthar13-stack/invergent"
+
+[tool.scikit-build]
+wheel.packages = ["python/invergent"]
+install.components = ["Python"]
+cmake.build-type = "Release"
+
+[tool.scikit-build.cmake.define]
+INVERGENT_BUILD_PYTHON = "ON"
+INVERGENT_ENABLE_CUDA = "ON"
+INVERGENT_BUILD_TESTS = "OFF"
+INVERGENT_BUILD_BENCHMARKS = "OFF"

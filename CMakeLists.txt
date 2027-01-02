@@ -19,6 +19,9 @@ endif()
 
 project(Invergent VERSION 0.1.0 LANGUAGES CXX)
 
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -45,7 +48,8 @@ add_library(invergent STATIC
 add_library(Invergent::invergent ALIAS invergent)
 
 target_include_directories(invergent PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 
 target_compile_features(invergent PUBLIC cxx_std_20)
@@ -88,6 +92,12 @@ if(INVERGENT_BUILD_PYTHON)
     set_target_properties(invergent_python PROPERTIES
         OUTPUT_NAME invergent
         ARCHIVE_OUTPUT_NAME invergent_python
+    )
+
+    install(
+        TARGETS invergent_python
+        LIBRARY DESTINATION invergent
+        COMPONENT Python
     )
 endif()
 
@@ -190,3 +200,53 @@ if(INVERGENT_BUILD_BENCHMARKS)
         )
     endif()
 endif()
+
+# Native installation
+install(
+    TARGETS invergent
+    EXPORT InvergentTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    COMPONENT Development
+)
+
+install(
+    DIRECTORY include/
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    COMPONENT Development
+)
+
+install(
+    EXPORT InvergentTargets
+    FILE InvergentTargets.cmake
+    NAMESPACE Invergent::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Invergent
+    COMPONENT Development
+)
+
+configure_package_config_file(
+    cmake/InvergentConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/InvergentConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Invergent
+)
+
+write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/InvergentConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY ExactVersion
+)
+
+install(
+    FILES
+        ${CMAKE_CURRENT_BINARY_DIR}/InvergentConfig.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/InvergentConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Invergent
+    COMPONENT Development
+)
+
+install(
+    FILES
+        LICENSE
+        THIRD_PARTY_NOTICES.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/invergent
+    COMPONENT Development
+)
