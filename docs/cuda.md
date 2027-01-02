@@ -1,110 +1,98 @@
 # CUDA Acceleration
 
-## Overview
+Invergent optionally accelerates supported nonlinear least-squares linear solves through NVIDIA CUDA. CPU execution is the default, including in a CUDA-enabled package.
 
-Invergent supports optional CUDA acceleration for numerical linear algebra within nonlinear inverse problems.
+## Requirements
 
-CUDA execution uses the same problem definition, differentiation methods, solver interface, and result representation as the CPU implementation.
+- A CUDA-enabled Invergent distribution.
+- A compatible NVIDIA GPU and driver.
+- Python: install `invergent-cu13`; required NVIDIA runtime packages are installed through pip. A separate CUDA Toolkit or cuDSS SDK installation is not required.
+- C++: use the CUDA package with compatible CUDA Toolkit, cuDSS and native dependencies as described in [Installation](build.md#c-installation).
 
-CPU execution remains the default and reference implementation.
+Installing runtime libraries does not enable CUDA in a CPU-only build.
 
-## Execution Model
+## Check Availability and Select CUDA
 
-CUDA accelerates the linear solver through
-Ceres Solver. Model evaluation and Jacobian computation remain on the CPU.
+### Python
 
-NLopt optimization is CPU-only, even in a CUDA-enabled build. Selecting both NLopt and `Backend::CUDA` raises `std::invalid_argument`; nonlinear equality and inequality constraints currently require NLopt.
+```python
+import invergent as inv
 
-Data transfers required by the linear solver are managed by Ceres.
+status = inv.cuda_status()
+if not status.available():
+    raise RuntimeError(status.error)
 
-Optional post-solve sensitivity, identifiability, and uncertainty analysis runs on the CPU through Ceres observation Jacobian evaluation and Eigen decompositions, including when CUDA is selected for optimization.
+options = inv.SolverOptions()
+options.backend = inv.Backend.CUDA
+options.linear_solver = inv.LinearSolver.DenseQR
 
-## Linear Solvers
+result = inv.solve(
+    model=lambda x: [x[0] ** 2],
+    target=[25.0],
+    parameters=inv.Parameters(initial=[2.0]),
+    options=options,
+)
+print(result.parameters)
+```
 
-The following configurations define the initial CPU and CUDA support.
-
-| Linear solver | CPU backend | CUDA backend |
-| --- | --- | --- |
-| Dense QR | Eigen | CUDA |
-| Sparse Normal Cholesky | Eigen Sparse | CUDA Sparse (cuDSS) |
-
-The execution backend and linear solver are separate configuration choices.
-
-CUDA execution must preserve the parameter block structure and sparsity
-of the original problem.
-
-## Execution Policy
-
-- CPU execution is the default.
-- CUDA execution must be explicitly requested.
-- CUDA capabilities must be validated before execution.
-- Unsupported configurations must report an error.
-- Silent fallback from CUDA to CPU is not permitted.
-- Backend selection must not change the mathematical problem.
-- NLopt and nonlinear constraints cannot be executed through the CUDA backend.
-
-Enabling CUDA at build time does not automatically select CUDA at runtime.
-
-## Numerical Behavior
-
-CUDA execution uses double-precision arithmetic.
-
-CPU and CUDA results are not required to be bitwise identical.
-Numerical consistency is evaluated using appropriate tolerances,
-objective values, residuals, and solution validity.
-
-CUDA acceleration does not guarantee faster execution, improved
-convergence, or a more accurate solution.
-
-## Build and Runtime Requirements
-
-CUDA support is controlled by the CMake option
-`INVERGENT_ENABLE_CUDA`, which is disabled by default.
-
-Building with CUDA support requires the NVIDIA CUDA Toolkit, NVIDIA
-cuDSS, and Ceres built with CUDA and cuDSS support. CUDA execution
-requires a compatible GPU, driver, and runtime libraries.
-
-CPU-only builds do not require CUDA runtime libraries. Native CUDA builds require CUDA Toolkit and cuDSS development files. The CUDA Python wheel instead declares NVIDIA runtime packages as pip dependencies; users need a compatible NVIDIA driver but do not need to install the full development toolkit to use the wheel. See [Building Invergent](build.md#binary-distribution).
-
-## Diagnostics
-
-CUDA build support and runtime availability can be queried through `cuda_status()`.
+### C++
 
 ```cpp
-const auto status = invergent::cuda_status();
+#include <invergent/invergent.hpp>
+#include <iostream>
 
-if (status.available()) {
-    // CUDA execution can be requested.
+int main() {
+    const auto status = invergent::cuda_status();
+    if (!status.available()) {
+        std::cerr << status.error << '\n';
+        return 1;
+    }
+
+    invergent::SolverOptions options;
+    options.backend = invergent::Backend::CUDA;
+    options.linear_solver = invergent::LinearSolver::DenseQR;
+
+    const auto result = invergent::solve(
+        [](auto p, auto y) {
+            y[0] = p[0] * p[0];
+            return true;
+        },
+        {25.0},
+        {.initial = {2.0}},
+        options
+    );
+
+    if (!result.solution_usable) {
+        std::cerr << result.message << '\n';
+        return 1;
+    }
+
+    std::cout << result.parameters[0] << '\n';
 }
 ```
 
-Results report the requested execution configuration, native linear solver, numerical library, and timing statistics.
+`build_enabled` indicates compile-time support; `device_count` reports visible devices when enumeration succeeds; `error` explains unavailable support or runtime errors. `available()` indicates CUDA support and at least one visible device, not guaranteed successful GPU computation.
 
-Unavailable diagnostics remain unset. Native errors and solver termination information are preserved.
+## Supported Linear Solvers
 
-CUDA availability and backend diagnostics do not guarantee GPU kernel execution. Actual GPU activity is verified through profiling.
+| Solver | CPU implementation | CUDA implementation |
+| --- | --- | --- |
+| DenseQR | Eigen | CUDA |
+| SparseNormalCholesky | Eigen Sparse | cuDSS |
 
-## Implementation Boundaries
+Select the linear solver independently of the backend. Both use the same mathematical problem definition, differentiation methods and result representation. Unsupported CUDA configurations raise errors without silent fallback.
 
-The initial CUDA implementation does not include:
+## What Runs on the GPU?
 
-- Custom optimization algorithms or CUDA kernels.
-- GPU execution of user-defined model callbacks.
-- GPU-based automatic or numerical differentiation.
-- GPU-resident public parameter and result interfaces.
-- Multi-GPU execution.
+- Supported Ceres linear solves use the GPU when CUDA is selected.
+- Forward model evaluation, automatic or numerical differentiation, analytical Jacobian callbacks and post-solve sensitivity, identifiability and uncertainty analysis run on the CPU.
+- NLopt runs exclusively on the CPU, including in CUDA-enabled builds. Nonlinear equality and inequality constraints require NLopt.
+- Data transfers are managed by Ceres. GPU-resident public parameter/result arrays, custom CUDA kernels and multi-GPU execution are not exposed.
 
-## Validation
+## Numerical Behavior and Performance
 
-CUDA support is considered implemented when:
+CUDA uses double precision. CPU and CUDA results are compared with numerical tolerances, not required to be bitwise identical. CUDA acceleration does not guarantee faster convergence, greater accuracy or a speedup; model evaluation, problem size, sparsity, data transfers and hardware affect total solve time.
 
-- CPU-only builds continue to pass the existing tests.
-- CUDA-enabled builds support CPU execution.
-- Dense QR and Sparse Normal Cholesky execute through their CUDA backends.
-- CPU and CUDA solutions satisfy numerical consistency tests.
-- Unavailable CUDA configurations report errors without silent fallback.
-- GPU execution is verified independently of backend configuration.
+Inspect `result.requested_backend`, `result.linear_solver_used`, `result.linear_algebra_library`, `result.num_linear_solves` and timing diagnostics. Unavailable fields remain unset. Backend diagnostics do not establish that GPU kernels executed; use profiling to verify GPU activity if needed.
 
-Performance evaluation must include complete solve time, including
-model evaluation, Jacobian computation, and data transfers.
+See [Validation and Benchmarks](testing.md) for measured workloads, hardware and limitations.

@@ -16,6 +16,171 @@ Public symbols belong to the `invergent` namespace. Symbols in
 
 This document describes the native C++ API for CPU and CUDA execution.
 
+## Quick Start
+
+Install the native package and configure a consuming project as described in
+[Installation and Integration](build.md#c-installation). The following is a complete `main.cpp`:
+
+```cpp
+#include <invergent/invergent.hpp>
+#include <iostream>
+
+int main() {
+    const auto result = invergent::solve(
+        [](auto p, auto y) {
+            y[0] = p[0] * p[0];
+            return true;
+        },
+        {25.0},
+        {.initial = {2.0}, .lower = {0.0}, .upper = {10.0}}
+    );
+
+    if (!result.solution_usable) {
+        std::cerr << result.message << '\n';
+        return 1;
+    }
+
+    std::cout << result.parameters[0] << '\n'; // Approximately 5
+}
+```
+
+Use the Direct interface for a single parameter block and forward model.
+Use a structured `Problem` when multiple models share parameters, or
+when regularization or nonlinear constraints are needed.
+
+## Usage Examples
+
+The following complete example fits a shared slope and intercept to observations.
+It uses two parameter blocks, observation weights and optional uncertainty
+analysis. Residuals contain the original unweighted errors.
+
+```cpp
+#include <invergent/invergent.hpp>
+#include <iostream>
+
+int main() {
+    namespace inv = invergent;
+
+    inv::Problem problem;
+    const auto slope = problem.add_parameters({.initial = {1.0}});
+    const auto intercept = problem.add_parameters({.initial = {0.0}});
+
+    for (int i = 0; i < 4; ++i) {
+        const double x = i;
+        const double y = 2.0 * x + 1.0;
+
+        problem.add_model(
+            {slope, intercept},
+            {y},
+            [x](auto const* const* p, auto output) {
+                output[0] = p[0][0] * x + p[1][0];
+                return true;
+            },
+            {.weights = {1.0}}
+        );
+    }
+
+    inv::SolverOptions options;
+    options.analysis.emplace();
+    options.analysis->uncertainty.emplace();
+    options.analysis->uncertainty->noise_variance = 1.0;
+
+    const auto result = inv::solve(problem, options);
+    if (!result.solution_usable) {
+        std::cerr << result.message << '\n';
+        return 1;
+    }
+
+    std::cout << result.parameter_block(slope)[0] << ' '
+              << result.parameter_block(intercept)[0] << '\n';
+
+    if (result.analysis && result.analysis->uncertainty) {
+        for (double error : result.analysis->uncertainty->standard_errors) {
+            std::cout << error << '\n';
+        }
+    }
+}
+```
+
+For an analytical Jacobian, supply derivatives of the original model output,
+not derivatives of the squared objective:
+
+```cpp
+#include <invergent/invergent.hpp>
+#include <iostream>
+#include <span>
+
+int main() {
+    auto model = [](std::span<const double> p,
+                    std::span<double> y,
+                    std::span<double> jacobian) {
+        y[0] = p[0] * p[0];
+        if (!jacobian.empty()) {
+            jacobian[0] = 2.0 * p[0];
+        }
+        return true;
+    };
+
+    auto result = invergent::solve<invergent::Diff::Analytical>(
+        model, {25.0}, {.initial = {2.0}}
+    );
+    if (!result.solution_usable) {
+        std::cerr << result.message << '\n';
+        return 1;
+    }
+
+    std::cout << result.parameters[0] << '\n';
+}
+```
+
+For constraints, register signed functions and select an applicable NLopt
+algorithm. This example estimates a value near 5 subject to a nonlinear
+inequality restricting it to at most 3.
+
+```cpp
+#include <invergent/invergent.hpp>
+#include <iostream>
+
+int main() {
+    namespace inv = invergent;
+    inv::Problem problem;
+    const auto id = problem.add_parameters({
+        .initial = {1.0},
+        .lower = {0.0},
+        .upper = {10.0}
+    });
+
+    problem.add_model({id}, {5.0}, [](auto const* const* p, auto y) {
+        y[0] = p[0][0];
+        return true;
+    });
+
+    problem.add_inequality_constraint(
+        {id}, {1e-8},
+        [](auto const* const* p, auto g) {
+            g[0] = p[0][0] * p[0][0] - 9.0;
+            return true;
+        }
+    );
+
+    inv::SolverOptions options;
+    options.nlopt.emplace(nlopt::LD_SLSQP);
+    options.nlopt->max_evaluations = 1000;
+    options.nlopt->xtol_rel = 1e-8;
+
+    const auto result = inv::solve(problem, options);
+    if (!result.solution_usable || result.constraints_met != true) {
+        std::cerr << result.message << '\n';
+        return 1;
+    }
+
+    std::cout << result.parameters[0] << '\n'; // Approximately 3
+}
+```
+
+See [CUDA Acceleration](cuda.md#check-availability-and-select-cuda) for a complete
+CUDA example. The following sections describe the API and its numerical contracts.
+
 ## Public Interface
 
 | Symbol | Type | Responsibility |
@@ -763,8 +928,7 @@ The covariance and correlation matrices are dense and row-major in free-coordina
 A failure to converge is not necessarily an exceptional
 condition.
 
-Native diagnostics must be preserved. Missing numerical
-results must not be replaced with fabricated values.
+Check the returned diagnostics and optional fields before using numerical results.
 
 ## Ownership and Thread Safety
 

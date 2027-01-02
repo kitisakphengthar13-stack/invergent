@@ -3,9 +3,7 @@
 Invergent's own code is licensed under the [MIT License](LICENSE).
 Third-party software retains its respective copyright and license terms.
 
-This document lists the principal dependencies of the source build
-and the locally validated Windows x64 Python wheels. The license
-files in licenses/ accompany the native installation and wheels.
+This document identifies the principal dependencies of the source build and published Windows x64 packages. The license files in `licenses/` accompany the native packages and Python wheels.
 
 ## Native Dependencies
 
@@ -26,8 +24,7 @@ are Eigen 5.0.1, Ceres 2.3.0-dev-20261221, NLopt 2.11.0, Abseil
 
 The Invergent manifest does not request the optional NLopt `luksan`
 feature. The [vcpkg NLopt port](https://github.com/microsoft/vcpkg/tree/master/ports/nlopt)
-controls that feature through `NLOPT_LUKSAN`. The inspected Debug and Release NLopt build caches have
-NLOPT_LUKSAN=OFF. Component notices are included in
+controls that feature through `NLOPT_LUKSAN`. The published NLopt binaries were built with `NLOPT_LUKSAN=OFF`. Component notices are included in
 licenses/nlopt-components.txt.
 
 GKlib contains GNU libc-derived sorting, getopt and regex code under
@@ -65,8 +62,7 @@ Both repaired Python wheels bundle Ceres, Abseil, NLopt, METIS with
 GKlib, and msvcp140.dll. Eigen and pybind11 contribute compiled header
 code. NumPy and the NVIDIA runtime packages are separate dependencies.
 
-The msvcp140.dll in both wheels is unmodified and was verified against
-the installed Visual Studio 2026 x64 Redistributable directory.
+Both wheels contain the unmodified `msvcp140.dll` from the Visual Studio 2026 x64 Redistributable directory.
 Redistribution is subject to the
 [Microsoft Visual Studio redistribution terms](https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution).
 

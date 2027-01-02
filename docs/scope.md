@@ -1,4 +1,4 @@
-# Project Scope
+# Mathematical Scope
 
 ## Objective
 
@@ -85,19 +85,6 @@ observed data under the specified model and constraints.
 
 - Native C++ API.
 - Python bindings exposing the C++ implementation, with numerical and analytical differentiation.
-
-## Design Constraints
-
-- Numerical least squares remains the primary problem-solving
-  approach.
-- Additional optimization methods must serve inverse problems
-  and parameter estimation.
-- Established numerical libraries should be used where suitable.
-- CPU and CUDA execution must preserve the mathematical meaning
-  of the problem.
-- Python bindings must reuse the C++ implementation.
-- Input data, parameter constraints, and result semantics must
-  be preserved.
 
 ## Numerical Limitations
 
